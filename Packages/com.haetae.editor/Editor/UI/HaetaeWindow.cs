@@ -462,10 +462,12 @@ namespace Haetae.UI
             }
             var name = report != null ? report.PackageName : (packagePath != null ? Path.GetFileName(packagePath) : "");
             var btn = new Rect(r.xMax - 120, r.y + 12, 104, 28);
-            var runBtn = new Rect(btn.x - 120, btn.y, 112, 28);
+            // A package fetched from the repository check leaves by "← 저장소 점검으로" at the bottom; no second way out here.
+            bool openOther = report != null && !fromVcc;
+            var runBtn = openOther ? new Rect(btn.x - 120, btn.y, 112, 28) : new Rect(r.xMax - 128, btn.y, 112, 28);
             bool canRun = report != null && CodeCount() > 0 && Sandbox.Supported;
             bool again = vccMode && report != null;
-            var nameRect = new Rect(afterLang + 16, r.y, (canRun || again ? runBtn.x : btn.x) - afterLang - 28, r.height);
+            var nameRect = new Rect(afterLang + 16, r.y, (canRun || again ? runBtn.x : openOther ? btn.x : r.xMax - 8) - afterLang - 28, r.height);
             if (again && GUI.Button(runBtn, Loc.T("다시 점검"))) { RestartAudit(); GUIUtility.ExitGUI(); }
             if (canRun)
             {
@@ -474,7 +476,7 @@ namespace Haetae.UI
             }
             Label(nameRect, name, new GUIStyle(sSub) { alignment = TextAnchor.MiddleRight, wordWrap = false, clipping = TextClipping.Clip }, Sub);
             // The start screen has its own "파일 고르기..." in the middle; only offer another file once there is a result.
-            if (report != null && GUI.Button(btn, Loc.T("다른 파일 열기")))
+            if (openOther && GUI.Button(btn, Loc.T("다른 파일 열기")))
             {
                 var p = PickPackage(packagePath != null ? Path.GetDirectoryName(packagePath) : Entry.LastFolderForPicker());
                 if (!string.IsNullOrEmpty(p)) { Entry.RememberFolder(p); StartScan(p); GUIUtility.ExitGUI(); }
@@ -659,7 +661,7 @@ namespace Haetae.UI
                     new GUIStyle(sSmall) { wordWrap = true }, Sub);
                 return;
             }
-            NavItem(ref y, r, View.Flagged, Loc.T("확인할 파일"), Count(i => i.MaxSeverity >= Severity.Medium));
+            NavItem(ref y, r, View.Flagged, Loc.T("위험·주의 파일"), Count(i => i.MaxSeverity >= Severity.Medium));
             NavItem(ref y, r, View.Scripts, Loc.T("스크립트"), Count(IsScript));
             NavItem(ref y, r, View.Libraries, Loc.T("라이브러리 (DLL)"), Count(IsLibrary));
             NavItem(ref y, r, View.Others, Loc.T("그 밖의 파일"), Count(i => !IsScript(i) && !IsLibrary(i) && i.Kind != ItemKind.Folder));
@@ -669,7 +671,9 @@ namespace Haetae.UI
             y += 10;
             NavItem(ref y, r, View.Runtime, Loc.T("실행 기록"), dyn == null ? -1 : RiskyEvents());
 
+            // Before a run, the summary's hint already says this when there is something to check.
             var note = new Rect(r.x + 16, r.yMax - 92, r.width - 28, 84);
+            if (dyn == null && NextHint()) return;
             Label(note, dyn == null
                 ? Loc.T("지금 결과는 내용만 읽은 것입니다. '실행해 보기'를 누르면 격리된 곳에서 실제로 돌려 볼 수 있습니다.")
                 : Loc.T("읽은 결과와 실행해 본 결과를 합쳤습니다. 그래도 '찾지 못함'이 '안전함'을 뜻하지는 않습니다."),
@@ -700,6 +704,9 @@ namespace Haetae.UI
         static bool IsLibrary(PackageItem i) { return i.Kind == ItemKind.ManagedDll || i.Kind == ItemKind.NativeBinary; }
 
         Color StatusColor() { return SevColor(Status()); }
+
+        // A package with 위험 or 주의 ends its summary with what to do next.
+        bool NextHint() { return report != null && report.Vcc == null && Status() >= Severity.Medium; }
 
         Severity Status()
         {
@@ -743,15 +750,16 @@ namespace Haetae.UI
                 // A package: say what it does, not how many files (six copies of one native library are one thing to check).
                 headline = vcc ? Loc.T("위험할 수 있는 항목이 ") + high + Loc.T("개 있습니다.")
                                : Headline(Severity.High, Loc.T("위험할 수 있는 기능: "), sHeadline, tw);
+                // a package: how to judge is the hint under the lines, and installing is the bottom bar
                 sub = vcc ? Loc.T("VCC에서 패키지를 추가하거나 업데이트하기 전에, 아래 저장소를 확인하세요.")
-                    : report.IsVpm ? Loc.T("아래 항목을 확인하고, 문제없을 때만 VCC에서 추가하세요.") : Loc.T("아래 항목을 확인하고, 필요 없는 파일은 빼고 가져오세요.");
+                    : report.IsVpm ? null : Loc.T("필요 없는 파일은 빼고 가져올 수 있습니다.");
             }
             else if (status == Severity.Medium)
             {
                 headline = vcc ? Loc.T("확인이 필요한 항목이 ") + med + Loc.T("개 있습니다.")
                                : Headline(Severity.Medium, Loc.T("확인이 필요한 기능: "), sHeadline, tw);
                 sub = vcc ? Loc.T("정상 저장소에서도 볼 수 있는 상태입니다. 어느 저장소에서 오는 패키지인지 확인하세요.")
-                    : Loc.T("대부분 정상 도구에서도 쓰는 기능입니다. 출처를 믿을 수 있는지 확인하세요.");
+                    : Loc.T("대부분 정상 도구에서도 쓰는 기능입니다.");
             }
             else if (vcc)
             {
@@ -794,10 +802,15 @@ namespace Haetae.UI
                     new GUIStyle(sSmall) { alignment = TextAnchor.MiddleLeft, wordWrap = false, clipping = TextClipping.Clip }, same ? SevColor(Severity.Info) : Sub);
                 extra = 22;
             }
-            Label(new Rect(tx, y0 + 58 + extra, tw, 36), sub, new GUIStyle(sSub) { alignment = TextAnchor.UpperLeft }, Sub);
+            if (!string.IsNullOrEmpty(sub))
+            {
+                Label(new Rect(tx, y0 + 58 + extra, tw, 36), sub, new GUIStyle(sSub) { alignment = TextAnchor.UpperLeft }, Sub);
+                extra += 42;
+            }
+            else extra += 4;
 
             // 가장 중요한 항목 몇 개 (같은 판정은 한 줄로)
-            var topList = new Rect(r.x + pad, y0 + 100 + extra, r.width - pad * 2, top.yMax - (y0 + 100 + extra) - 8);
+            var topList = new Rect(r.x + pad, y0 + 58 + extra, r.width - pad * 2, top.yMax - (y0 + 58 + extra) - 8);
             DrawTopFindings(topList);
         }
 
@@ -951,7 +964,7 @@ namespace Haetae.UI
             bool pkg = report.Vcc == null;
             string next = null;
             bool offerRun = false;
-            if (pkg && rows[0].Sev >= Severity.Medium)
+            if (NextHint())
             {
                 if (dyn != null) next = Loc.T("실행해 본 결과는 왼쪽 '실행 기록'에서 볼 수 있습니다.");
                 else if (CodeCount() > 0 && Sandbox.Supported)
@@ -1370,7 +1383,7 @@ namespace Haetae.UI
             if (report.Vcc != null) return view == View.Flagged ? Loc.T("확인할 저장소") : Loc.T("전체 저장소");
             switch (view)
             {
-                case View.Flagged: return Loc.T("확인할 파일");
+                case View.Flagged: return Loc.T("위험·주의 파일");
                 case View.Scripts: return Loc.T("스크립트");
                 case View.Libraries: return Loc.T("라이브러리");
                 case View.Others: return Loc.T("그 밖의 파일");
