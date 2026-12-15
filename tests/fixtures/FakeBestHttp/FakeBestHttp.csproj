@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Stands in for the BestHTTP that ships inside the VRChat SDK (VRCCore-Editor.dll), so tests can compile packages that use it. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <AssemblyName>VRCCore-Editor</AssemblyName>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,233 @@
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+
+namespace Haetae
+{
+    public sealed class Rule
+    {
+        public string Id;
+        public Severity Severity;
+        public Category Category;
+        readonly string title, detail; // Korean source text: translated when read
+        public string Title { get { return Loc.T(title); } }
+        public string Detail { get { return detail == null ? null : Loc.T(detail); } }
+        public Regex Pattern;
+
+        public Rule(string id, Severity sev, Category cat, string pattern, string title, string detail)
+        {
+            Id = id; Severity = sev; Category = cat; this.title = title; this.detail = detail;
+            Pattern = new Regex(pattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        }
+    }
+
+    /// <summary>
+    /// 탐지 규칙. 정상 도구도 흔히 쓰는 기능은 낮게, 악성 코드에서 주로 보이는 기능은 높게 잡는다.
+    /// 등급은 "이것만으로 악성"이 아니라 "직접 확인해 볼 가치"를 뜻한다.
+    /// </summary>
+    public static class Rules
+    {
+        const Severity I = Severity.Info, L = Severity.Low, M = Severity.Medium, H = Severity.High;
+
+        /// <summary>주석과 문자열을 지운 C# 코드에 적용.</summary>
+        public static readonly Rule[] Code =
+        {
+            // 자동 실행
+            new Rule("auto.initonload", L, Category.AutoRun, @"\[\s*(UnityEditor\.)?InitializeOnLoad(Attribute)?\s*[\]\(,]",
+                "에디터가 켜질 때 자동 실행", "[InitializeOnLoad]: 가져온 뒤 컴파일이 끝나면, 아무것도 누르지 않아도 실행됩니다."),
+            new Rule("auto.initonloadmethod", L, Category.AutoRun, @"\[\s*(UnityEditor\.)?InitializeOnLoadMethod",
+                "에디터가 켜질 때 자동 실행", "[InitializeOnLoadMethod]: 컴파일 직후 저절로 호출됩니다."),
+            new Rule("auto.didreload", L, Category.AutoRun, @"\[\s*(UnityEditor\.Callbacks\.)?DidReloadScripts",
+                "스크립트 컴파일 직후 자동 실행", "[DidReloadScripts]: 컴파일이 끝날 때마다 호출됩니다."),
+            new Rule("auto.postprocessor", L, Category.AutoRun, @":\s*(UnityEditor\.)?AssetPostprocessor\b",
+                "에셋을 가져올 때마다 자동 실행", "AssetPostprocessor: 프로젝트에 파일이 들어올 때마다 호출됩니다."),
+            new Rule("auto.editorupdate", L, Category.AutoRun, @"EditorApplication\s*\.\s*(update|delayCall|projectChanged|hierarchyChanged)\s*\+?=",
+                "에디터 이벤트에 상주", "EditorApplication 이벤트에 등록해 계속 실행됩니다."),
+            new Rule("auto.executealways", I, Category.AutoRun, @"\[\s*(ExecuteInEditMode|ExecuteAlways)\b",
+                "편집 모드에서도 실행되는 컴포넌트", "씬에 놓인 상태에서 플레이하지 않아도 동작합니다."),
+
+            // 네트워크
+            new Rule("net.unitywebrequest", M, Category.Network, @"\bUnityWebRequest\b|\bnew\s+WWW\s*\(",
+                "인터넷 통신 (UnityWebRequest)", "외부 서버와 데이터를 주고받습니다. 업데이트 확인용일 수도 있으니 주소를 확인하세요."),
+            new Rule("net.httpclient", M, Category.Network, @"\b(HttpClient|WebClient|HttpWebRequest|WebRequest\s*\.\s*Create)\b",
+                "인터넷 통신 (.NET HTTP)", "외부 서버와 데이터를 주고받습니다."),
+            new Rule("net.besthttp", M, Category.Network, @"\bBestHTTP\b|\bnew\s+HTTPRequest\s*\(|\bHTTPManager\s*\.\s*SendRequest\b",
+                "인터넷 통신 (BestHTTP)", "VRChat SDK에 들어 있는 BestHTTP로 외부 서버와 데이터를 주고받습니다."),
+            new Rule("net.socket", H, Category.Network, @"\b(TcpClient|TcpListener|UdpClient|Socket|ClientWebSocket|HttpListener)\b",
+                "직접 소켓 통신", "일반 HTTP보다 낮은 수준의 통신으로, 원격 조종(백도어)에 쓰일 수 있습니다. OSC 연동 도구는 정상적으로 UDP를 쓰기도 하니, 주소가 127.0.0.1(내 PC)인지 확인하세요."),
+            new Rule("net.dns", L, Category.Network, @"\bDns\s*\.\s*(GetHost|Resolve)",
+                "DNS 조회", "도메인 주소를 직접 조회합니다."),
+            new Rule("net.openurl", I, Category.Network, @"Application\s*\.\s*OpenURL\s*\(",
+                "웹 브라우저 열기", "기본 브라우저로 링크를 엽니다."),
+
+            // 프로세스·시스템
+            new Rule("proc.start", H, Category.Process, @"\bProcess\s*\.\s*Start\s*\(|\bProcessStartInfo\b|new\s+(System\.Diagnostics\.)?Process\s*\(",
+                "다른 프로그램 실행", "PC에 있는 프로그램(cmd, PowerShell 등)을 실행할 수 있습니다. 아바타·월드 기믹에는 거의 필요 없습니다."),
+            new Rule("proc.registry", H, Category.Process, @"\bMicrosoft\s*\.\s*Win32\b|\bRegistry(Key)?\s*\.",
+                "Windows 레지스트리 접근", "시스템 설정을 읽거나 바꿀 수 있습니다."),
+            new Rule("proc.exit", M, Category.Process, @"\b(Environment\s*\.\s*(Exit|FailFast)|EditorApplication\s*\.\s*Exit)\s*\(",
+                "에디터 강제 종료", "Unity를 강제로 종료시킬 수 있습니다."),
+            new Rule("proc.openapp", M, Category.Process, @"EditorUtility\s*\.\s*OpenWithDefaultApp\s*\(",
+                "파일을 연결된 프로그램으로 열기", "파일 종류에 따라 실행 파일이 실행될 수도 있습니다."),
+            new Rule("proc.fingerprint", L, Category.Process, @"Environment\s*\.\s*(UserName|MachineName|UserDomainName)\b|SystemInfo\s*\.\s*deviceUniqueIdentifier",
+                "PC·사용자 식별 정보 읽기", "PC 이름, 사용자 이름, 기기 고유 ID를 읽습니다."),
+            new Rule("proc.packagemanager", M, Category.Process, @"\bClient\s*\.\s*(Add|Remove|Embed|AddAndRemove)\s*\(",
+                "다른 패키지 설치·제거", "Unity 패키지 매니저로 패키지를 마음대로 추가하거나 지울 수 있습니다."),
+            new Rule("proc.defines", L, Category.Process, @"PlayerSettings\s*\.\s*SetScriptingDefineSymbols",
+                "컴파일 설정 변경", "스크립팅 정의 기호를 바꿔 다른 코드의 동작을 바꿀 수 있습니다."),
+
+            // 네이티브
+            new Rule("native.dllimport", H, Category.Native, @"\[\s*(System\.Runtime\.InteropServices\.)?DllImport\b|\bstatic\s+extern\b|\bextern\s+static\b",
+                "Windows API 직접 호출 (P/Invoke)", "C#의 안전장치를 벗어나 OS 기능을 직접 부릅니다."),
+            new Rule("native.marshal", M, Category.Native, @"Marshal\s*\.\s*(GetDelegateForFunctionPointer|Copy|AllocHGlobal|WriteByte|WriteInt|PtrToStructure)\b",
+                "메모리 직접 조작", "Marshal로 메모리를 직접 다룹니다."),
+            new Rule("native.unsafe", L, Category.Native, @"\bunsafe\s*[\{\w]",
+                "unsafe 코드", "포인터를 쓰는 코드입니다. 성능용인 경우가 많습니다."),
+
+            // 동적 코드
+            // Assembly.Load("이름")은 이미 로드된 어셈블리를 이름으로 찾는 것이라 위험하지 않다(lilToon 등).
+            // 바이트 배열·파일 경로로 불러오는 경우만 높게 본다. (코드 버전에서 문자열 안쪽은 공백으로 지워져 있다)
+            new Rule("dyn.asmload", H, Category.DynamicCode, @"\bAssembly\s*\.\s*(LoadFrom|LoadFile|UnsafeLoadFrom)\s*\(|\bAssembly\s*\.\s*Load\s*\((?!\s*""[^""]*""\s*\))|AppDomain\s*\.\s*CurrentDomain\s*\.\s*Load\s*\((?!\s*""[^""]*""\s*\))",
+                "숨겨진 코드 불러와 실행", "패키지 목록에 보이지 않는 DLL을 메모리나 다른 경로에서 불러올 수 있습니다. 악성 코드에서 자주 쓰는 방식입니다."),
+            new Rule("dyn.asmname", L, Category.DynamicCode, @"\bAssembly\s*\.\s*Load\s*\(\s*""[^""]*""\s*\)",
+                "이름으로 어셈블리 찾기", "이미 로드된 어셈블리를 이름으로 찾습니다. 다른 도구와 연동할 때 흔히 씁니다."),
+            new Rule("dyn.emit", H, Category.DynamicCode, @"System\s*\.\s*Reflection\s*\.\s*Emit|\bILGenerator\b|\bDynamicMethod\b|\bAssemblyBuilder\b",
+                "실행 중 코드 생성", "실행하면서 새 코드를 만들어 냅니다."),
+            new Rule("dyn.compile", H, Category.DynamicCode, @"\b(CSharpCodeProvider|CodeDomProvider|CompileAssemblyFrom\w+|Microsoft\s*\.\s*CodeAnalysis)\b",
+                "실행 중 컴파일", "문자열로 된 소스 코드를 그 자리에서 컴파일해 실행할 수 있습니다."),
+            new Rule("dyn.gettype", L, Category.DynamicCode, @"\bType\s*\.\s*GetType\s*\(|\bActivator\s*\.\s*CreateInstance\s*\(",
+                "이름으로 타입 찾기", "문자열로 클래스를 찾아 씁니다. 검사를 피하는 데 쓰일 수도 있습니다."),
+            new Rule("dyn.reflection", L, Category.DynamicCode, @"\.\s*GetMethod\s*\(|\.\s*InvokeMember\s*\(|BindingFlags\s*\.\s*NonPublic",
+                "리플렉션 사용", "에디터 확장에서 흔하지만, 숨은 기능을 부르는 데도 쓰입니다."),
+            new Rule("dyn.harmony", M, Category.DynamicCode, @"\bHarmonyLib\b|\bnew\s+Harmony\s*\(|\[\s*HarmonyPatch",
+                "다른 코드를 실행 중에 바꿈 (Harmony)", "Unity나 SDK의 동작을 실행 중에 바꿉니다. 일부 정상 도구도 씁니다."),
+
+            // 파일
+            new Rule("fs.specialfolder", M, Category.FileSystem, @"Environment\s*\.\s*(GetFolderPath|SpecialFolder)\b|Application\s*\.\s*(persistentDataPath|temporaryCachePath)\b.*\.\.",
+                "프로젝트 밖 사용자 폴더 접근", "AppData, 문서, 바탕화면 같은 개인 폴더 위치를 알아냅니다."),
+            new Rule("fs.startup", H, Category.Process, @"SpecialFolder\s*\.\s*(Startup|CommonStartup)\b",
+                "Windows 시작 프로그램 폴더", "여기에 파일을 넣으면 PC가 켜질 때마다 실행됩니다. 악성 코드가 PC에 남는 대표적인 방법입니다."),
+            new Rule("fs.envvar", L, Category.FileSystem, @"Environment\s*\.\s*(GetEnvironmentVariable|ExpandEnvironmentVariables)\b",
+                "환경 변수 읽기", "PATH 같은 시스템 환경 변수를 읽습니다. 프로그램 위치를 찾을 때 흔히 씁니다."),
+            new Rule("fs.delete", L, Category.FileSystem, @"\b(File\s*\.\s*Delete|FileUtil\s*\.\s*DeleteFileOrDirectory)\s*\(",
+                "파일 삭제", "파일을 지웁니다."),
+            new Rule("fs.deletedir", M, Category.FileSystem, @"\bDirectory\s*\.\s*Delete\s*\(",
+                "폴더 통째로 삭제", "폴더와 그 안의 내용을 지웁니다."),
+            new Rule("fs.write", L, Category.FileSystem, @"\bFile\s*\.\s*(WriteAll\w+|AppendAll\w+|Copy|Move|Replace|Encrypt|SetAttributes)\s*\(",
+                "파일 쓰기·이동", "파일을 만들거나 덮어씁니다."),
+
+            // 난독화
+            new Rule("obf.base64", L, Category.Obfuscation, @"Convert\s*\.\s*FromBase64String\s*\(",
+                "Base64 해독", "글자로 감춘 데이터를 원래대로 풉니다."),
+            new Rule("obf.bytestring", M, Category.Obfuscation, @"Encoding\s*\.\s*\w+\s*\.\s*GetString\s*\(\s*new\s+byte\s*\[\s*\]",
+                "숫자 배열로 숨긴 문자열", "문자열을 숫자로 바꿔 숨겨 두었다가 풉니다."),
+            new Rule("obf.chararith", M, Category.Obfuscation, @"(\(char\)\s*\(?\s*\w+\s*\^)|(\^\s*0x[0-9a-fA-F]+\s*\)\s*;.*char)",
+                "XOR로 숨긴 문자열", "글자를 XOR 연산으로 감췄다가 풉니다."),
+
+            // 자격 증명
+            new Rule("cred.dpapi", H, Category.Credential, @"\bProtectedData\s*\.\s*Unprotect\b",
+                "Windows 보호 데이터 해독 (DPAPI)", "브라우저 저장 비밀번호·쿠키를 풀 때 쓰는 기능입니다."),
+        };
+
+        /// <summary>문자열 상수(C# 문자열, DLL 사용자 문자열)에 적용.</summary>
+        public static readonly Rule[] Strings =
+        {
+            new Rule("str.webhook", H, Category.Credential, @"(?i)discord(app)?\.com/api/webhooks/|api\.telegram\.org/bot",
+                "디스코드·텔레그램 웹훅 주소", "정보를 몰래 보내는 데 가장 흔히 쓰이는 통로입니다."),
+            new Rule("str.regsystem", H, Category.Process, @"(?i)CurrentVersion\\+(Run(Once|Services|OnceEx)?|Policies|Winlogon)\b|Image File Execution Options|Windows Defender\\+Exclusions|\\+Policies\\+|AppInit_DLLs|shell\\+open\\+command|Active Setup\\+Installed Components|UserInitMprLogonScript",
+                "PC 시작·보안 설정 레지스트리 키", "Windows가 켜질 때 프로그램을 실행시키거나, 백신 예외·보안 정책을 바꾸는 데 쓰는 레지스트리 키 이름이 들어 있습니다. 라이선스 확인 같은 일반적인 용도에는 필요 없는 키입니다."),
+            new Rule("str.startup", H, Category.Process, @"(?i)Start Menu\\+Programs\\+Startup|Start Menu/Programs/Startup|shell:startup",
+                "Windows 시작 프로그램 폴더 경로", "여기에 파일을 넣으면 PC가 켜질 때마다 실행됩니다. 악성 코드가 PC에 남는 대표적인 방법입니다."),
+            new Rule("str.shell", H, Category.Process, @"(?i)(\bcmd\.exe|\bcmd\s*/[ck]\b|\bpowershell|\bpwsh\b|\bwscript|\bcscript|\bmshta\b|\brundll32|\bregsvr32|\bcertutil|\bbitsadmin|\bschtasks|/bin/(ba)?sh\b)",
+                "명령 프롬프트·스크립트 실행기 이름", "cmd, PowerShell 등 다른 명령을 실행하는 도구 이름이 들어 있습니다."),
+            new Rule("str.browserdata", H, Category.Credential, @"(?i)(Login Data|Local State|Web Data|\\Cookies\b|/Cookies\b|leveldb|Local Storage|wallet\.dat|Exodus|MetaMask|nkbihfbeogaeaoehlefnkodbefgpgknn|Telegram Desktop|\btdata\b|discordcanary|discordptb)",
+                "브라우저·메신저 저장소 경로", "브라우저 비밀번호, 디스코드 토큰, 지갑 등을 훔치는 코드에 흔히 보이는 경로입니다."),
+            new Rule("str.vrcauth", H, Category.Credential, @"(?i)\b(authcookie|auth_cookie|twoFactorAuth|ApiCredentials)\b",
+                "VRChat 로그인 정보 관련 단어", "VRChat 계정 인증 정보에 접근할 수 있습니다. SDK가 아닌 패키지에 있다면 의심하세요."),
+            new Rule("str.appdata", M, Category.FileSystem, @"(?i)%(APPDATA|LOCALAPPDATA|USERPROFILE|TEMP)%|\\AppData\\|/AppData/|LocalLow[\\/]VRChat",
+                "개인 폴더 경로", "프로젝트 밖의 사용자 폴더를 가리킵니다."),
+            new Rule("str.githubraw", L, Category.Network, @"(?i)(raw\.githubusercontent\.com|gist\.githubusercontent\.com)",
+                "GitHub 원본 파일 주소", "버전 확인용 파일을 받을 때 흔히 쓰지만, 코드를 내려받는 데도 쓰입니다."),
+            new Rule("str.paste", H, Category.Network, @"(?i)(pastebin\.com|paste\.ee|hastebin|transfer\.sh|ngrok(-free)?\.(io|app)|cdn\.discordapp\.com/attachments|file\.io|anonfiles|mega\.nz|bit\.ly|tinyurl\.com)",
+                "파일·코드 내려받기에 자주 쓰이는 주소", "외부에서 추가 코드를 받아오는 데 흔히 쓰이는 주소입니다."),
+            new Rule("str.ipurl", H, Category.Network, @"(?i)\b(https?|tcp|udp|wss?)://(?!(127|10|0)\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}",
+                "IP 주소로 된 접속 주소", "도메인 없이 인터넷의 IP로 직접 접속합니다. 원격 조종 서버에서 흔한 방식입니다."),
+            new Rule("str.localurl", L, Category.Network, @"(?i)\b(https?|tcp|udp|wss?)://((127|10|0)\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)\d{1,3}\.\d{1,3}(\.\d{1,3})?|\blocalhost:\d+",
+                "내 PC·공유기 안의 주소", "127.0.0.1이나 192.168.x.x처럼 같은 PC·집 안 네트워크를 가리킵니다. OSC·로컬 서버 연동에서 흔합니다."),
+            new Rule("str.exefile", L, Category.Executable, @"(?i)\.(exe|bat|cmd|ps1|vbs|scr|hta|msi)\b(?!\w)",
+                "실행 파일 이름", "실행 파일을 가리키는 문자열이 있습니다."),
+            new Rule("str.url", I, Category.Network, @"(?i)\b(https?|wss?)://[^\s""'<>]+",
+                "외부 주소", null),
+        };
+
+        /// <summary>DLL이 참조하는 .NET API (네임스페이스.타입 또는 네임스페이스.타입::멤버)에 적용.</summary>
+        public static readonly Rule[] Api =
+        {
+            new Rule("api.process", H, Category.Process, @"^System\.Diagnostics\.(Process|ProcessStartInfo)(::|$)",
+                "다른 프로그램 실행", "DLL 안에서 System.Diagnostics.Process를 씁니다."),
+            new Rule("api.registry", H, Category.Process, @"^Microsoft\.Win32\.Registry",
+                "Windows 레지스트리 접근", "DLL 안에서 레지스트리를 다룹니다."),
+            new Rule("api.asmload", H, Category.DynamicCode, @"^System\.(Reflection\.Assembly|AppDomain)::((LoadFrom|LoadFile|UnsafeLoadFrom)(\(.*\))?|Load(\((?!(string|System\.Reflection\.AssemblyName)\)).*\))?)$",
+                "숨겨진 코드 불러와 실행", "DLL이 또 다른 코드를 메모리에서 불러옵니다."),
+            new Rule("api.emit", H, Category.DynamicCode, @"^System\.Reflection\.Emit\.",
+                "실행 중 코드 생성", "System.Reflection.Emit을 씁니다."),
+            new Rule("api.compile", H, Category.DynamicCode, @"^(Microsoft\.CSharp\.CSharpCodeProvider|System\.CodeDom\.Compiler\.|Microsoft\.CodeAnalysis\.)",
+                "실행 중 컴파일", "소스 코드를 그 자리에서 컴파일합니다."),
+            new Rule("api.dpapi", H, Category.Credential, @"^System\.Security\.Cryptography\.ProtectedData",
+                "Windows 보호 데이터 해독 (DPAPI)", "브라우저 저장 비밀번호·쿠키를 풀 때 쓰는 기능입니다."),
+            new Rule("api.marshalfp", H, Category.Native, @"^System\.Runtime\.InteropServices\.Marshal::GetDelegateForFunctionPointer$",
+                "함수 포인터로 네이티브 코드 실행", "메모리 주소를 함수로 바꿔 실행합니다."),
+            new Rule("api.http", M, Category.Network, @"^(System\.Net\.(WebClient|HttpWebRequest|WebRequest|Http\.HttpClient|HttpListener)|UnityEngine\.Networking\.UnityWebRequest|UnityEngine\.WWW)(::|$)",
+                "인터넷 통신", "DLL이 외부 서버와 통신합니다."),
+            new Rule("api.besthttp", M, Category.Network, @"^BestHTTP\.(?!SecureProtocol\.)",
+                "인터넷 통신 (BestHTTP)", "DLL이 VRChat SDK의 BestHTTP로 외부 서버와 통신합니다."),
+            new Rule("api.socket", H, Category.Network, @"^System\.Net\.(Sockets\.|WebSockets\.)",
+                "직접 소켓 통신", "DLL이 소켓으로 통신합니다. 원격 조종(백도어)에 쓰일 수 있습니다. OSC 연동 도구는 정상적으로 UDP를 쓰기도 합니다."),
+            new Rule("api.specialfolder", M, Category.FileSystem, @"^System\.Environment::GetFolderPath$",
+                "사용자 폴더 위치 조회", "AppData 같은 개인 폴더 위치를 알아냅니다."),
+            new Rule("api.asmname", L, Category.DynamicCode, @"^System\.(Reflection\.Assembly|AppDomain)::Load\((string|System\.Reflection\.AssemblyName)\)$",
+                "이름으로 어셈블리 찾기", "이미 로드된 어셈블리를 이름으로 찾습니다."),
+            new Rule("api.envvar", L, Category.FileSystem, @"^System\.Environment::(GetEnvironmentVariable|ExpandEnvironmentVariables)$",
+                "환경 변수 읽기", null),
+            new Rule("api.deletedir", M, Category.FileSystem, @"^System\.IO\.Directory::Delete$",
+                "폴더 통째로 삭제", null),
+            new Rule("api.fswrite", L, Category.FileSystem, @"^System\.IO\.File::(Delete|WriteAll\w+|Copy|Move|Replace)$",
+                "파일 쓰기·삭제", null),
+            new Rule("api.exit", M, Category.Process, @"^(System\.Environment::(Exit|FailFast)|UnityEditor\.EditorApplication::Exit)$",
+                "에디터 강제 종료", null),
+            new Rule("api.fingerprint", L, Category.Process, @"^System\.Environment::get_(UserName|MachineName|UserDomainName)$",
+                "PC·사용자 식별 정보 읽기", null),
+            new Rule("api.autorun", L, Category.AutoRun, @"^UnityEditor\.(InitializeOnLoadAttribute|InitializeOnLoadMethodAttribute|Callbacks\.DidReloadScripts|AssetPostprocessor)$",
+                "에디터가 켜질 때 자동 실행", "DLL 안에 자동 실행 표시가 있습니다."),
+            new Rule("api.harmony", M, Category.DynamicCode, @"^HarmonyLib\.",
+                "다른 코드를 실행 중에 바꿈 (Harmony)", null),
+            new Rule("api.base64", L, Category.Obfuscation, @"^System\.Convert::FromBase64String$",
+                "Base64 해독", null),
+            new Rule("api.pkgman", M, Category.Process, @"^UnityEditor\.PackageManager\.Client::(Add|Remove|Embed|AddAndRemove)$",
+                "다른 패키지 설치·제거", null),
+        };
+
+        /// <summary>네이티브 함수 이름 중 특히 위험한 것.</summary>
+        public static readonly HashSet<string> DangerousImports = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase)
+        {
+            "CreateProcessA", "CreateProcessW", "ShellExecuteA", "ShellExecuteW", "ShellExecuteExW", "WinExec",
+            "VirtualAlloc", "VirtualAllocEx", "VirtualProtect", "WriteProcessMemory", "CreateRemoteThread",
+            "LoadLibraryA", "LoadLibraryW", "GetProcAddress", "URLDownloadToFileA", "URLDownloadToFileW",
+            "InternetOpenA", "InternetOpenW", "InternetReadFile", "CryptUnprotectData", "SetWindowsHookExA", "SetWindowsHookExW",
+            "GetAsyncKeyState", "NtCreateThreadEx", "RtlAdjustPrivilege", "NtRaiseHardError",
+        };
+
+        public static readonly HashSet<string> ExecutableExtensions = new HashSet<string>
+        {
+            ".exe", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".jse", ".wsf", ".wsh", ".hta", ".scr", ".com",
+            ".msi", ".lnk", ".reg", ".sh", ".command", ".jar", ".py", ".pyw", ".cpl", ".pif", ".url", ".appref-ms",
+        };
+
+        public static readonly HashSet<string> NativeExtensions = new HashSet<string> { ".so", ".dylib", ".bundle", ".a", ".lib", ".sys", ".ocx", ".drv" };
+
+        public static readonly string[] ObfuscatorMarks =
+        {
+            "ConfusedByAttribute", "ConfuserEx", "DotfuscatorAttribute", "SmartAssembly", "Obfuscar", "ObfuscatedByGoliath",
+            "BabelObfuscatorAttribute", "Eazfuscator", "CryptoObfuscator", "Agile.NET", "dnGuard", "Xenocode",
+        };
+    }
+}

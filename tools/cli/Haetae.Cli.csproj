@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Unity 바깥에서 검사 엔진을 돌려 보는 테스트용 CLI. Unity 쪽과 같은 Core 소스를 그대로 컴파일한다. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>haetae</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\Packages\com.haetae.editor\Editor\Core\*.cs" LinkBase="Core" />
+  </ItemGroup>
+</Project>

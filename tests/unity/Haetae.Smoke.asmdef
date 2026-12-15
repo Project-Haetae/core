@@ -1,0 +1,6 @@
+{
+    "name": "Haetae.Smoke",
+    "references": [ "Haetae.Editor" ],
+    "includePlatforms": [ "Editor" ],
+    "autoReferenced": false
+}
