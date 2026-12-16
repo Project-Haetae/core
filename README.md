@@ -7,7 +7,7 @@
 `.unitypackage`를 **가져오기 전에** 열어 보는 Unity 에디터 도구입니다. 안에 든 스크립트와 DLL이 위험한 일을 하는지 확인하고, 고른 파일만 가져올 수 있게 해 줍니다. VCC로 설치하는 VPM 패키지(zip)와 VCC에 추가한 저장소도 점검합니다.
 
 ## 설치
-- **VCC 또는 [Haetae 패키지 매니저](https://github.com/Project-Haetae/package-manager)**: 저장소 `https://vpm.rerac.dev/index.json`을 추가한 뒤, 프로젝트에 **Project Haetae**(`dev.rerac.haetae`)를 추가합니다.
+- **VCC 또는 [Haetae 패키지 매니저](https://github.com/Project-Haetae/package-manager)**: 저장소 `https://haetae.rerac.dev/index.json`을 추가한 뒤, 프로젝트에 **Project Haetae**(`dev.rerac.haetae`)를 추가합니다.
 - **zip으로**: [Releases](https://github.com/Project-Haetae/core/releases)에서 `dev.rerac.haetae-<버전>.zip`을 받아 프로젝트의 `Packages/dev.rerac.haetae` 폴더에 풉니다. zip은 GitHub Actions가 이 저장소의 소스로 빌드했고, `gh attestation verify <zip> -R Project-Haetae/core`로 확인할 수 있습니다.
 - **소스로**: `Packages/dev.rerac.haetae`를 프로젝트의 `Packages/` 폴더에 복사하거나, Package Manager > Add package from disk에서 그 안의 `package.json`을 고릅니다.
 
@@ -105,4 +105,4 @@ pwsh tests/unity.ps1  # Unity 2022.3에서 컴파일, Unity 안에서 실행해 
 ## 라이선스
 [MIT](LICENSE). VRChat 또는 Unity와 관계없는 비공식 도구입니다.
 
-Haetae는 패키지를 지키려고 만든 도구라서, 이름을 흉내 낸 가짜가 나오면 위험합니다. 이 저장소와 `vpm.rerac.dev`가 아닌 곳에서 받은 Haetae는 쓰지 마세요.
+Haetae는 패키지를 지키려고 만든 도구라서, 이름을 흉내 낸 가짜가 나오면 위험합니다. 이 저장소와 `haetae.rerac.dev`가 아닌 곳에서 받은 Haetae는 쓰지 마세요.

@@ -1,6 +1,6 @@
 # A tag like v0.1.0 (same as package.json's version) tests Haetae, packs Packages/dev.rerac.haetae as a VPM zip,
 # attaches a build provenance attestation (anyone can check the zip was built here, from that commit), publishes the release,
-# then rebuilds the VPM listing at https://vpm.rerac.dev/index.json from every release.
+# then rebuilds the VPM listing at https://haetae.rerac.dev/index.json from every release.
 # No secrets but each job's own token; each job gets only the permissions it needs; actions pinned to a commit.
 name: release
 
@@ -127,8 +127,8 @@ jobs:
           }
           $listing = [ordered]@{
             name = 'Project Haetae'
-            id = 'dev.rerac.vpm'
-            url = 'https://vpm.rerac.dev/index.json'
+            id = 'dev.rerac.haetae.vpm'
+            url = 'https://haetae.rerac.dev/index.json'
             author = 'Project Haetae'
             packages = [ordered]@{ $env:PACKAGE = [ordered]@{ versions = $versions } }
           }

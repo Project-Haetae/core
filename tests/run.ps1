@@ -212,14 +212,14 @@ function VccFixtures($changed) {
     $mirror = @((Ver 'com.good.tool' '1.0.0' (Sha 'a') 'https://good.example/tool-1.0.0.zip'), (Ver 'com.mirror.own' '1.0.0' (Sha 5) 'https://mirror.example/own.zip'))
     if ($changed) { $mirror += (Ver 'com.evil.x' '1.0.1' (Sha 6) 'https://mirror.example/x.zip') }
     # Haetae's own listing may carry Haetae's name; nobody else may
-    Listing 'haetae.json' 'Project Haetae' 'dev.rerac.vpm' 'https://vpm.rerac.dev/index.json' @((Ver 'dev.rerac.haetae' '0.1.0' (Sha 8) 'https://github.com/Project-Haetae/core/releases/download/v0.1.0/dev.rerac.haetae-0.1.0.zip'))
+    Listing 'haetae.json' 'Project Haetae' 'dev.rerac.haetae.vpm' 'https://haetae.rerac.dev/index.json' @((Ver 'dev.rerac.haetae' '0.1.0' (Sha 8) 'https://github.com/Project-Haetae/core/releases/download/v0.1.0/dev.rerac.haetae-0.1.0.zip'))
     Listing 'mirror.json' 'Mirror Repo' 'com.mirror.vpm' 'https://mirror.example/index.json' $mirror
     $repoDir = Join-Path $vccDir 'Repos'
     $settings = [ordered]@{ userRepos = @(
         [ordered]@{ localPath = (Join-Path $repoDir 'good.json'); url = 'https://good.example/index.json'; name = 'Good Repo' },
         [ordered]@{ localPath = (Join-Path $repoDir 'evil.json'); url = 'http://evil.example/index.json'; name = 'Evil Repo' },
         [ordered]@{ localPath = (Join-Path $repoDir 'mirror.json'); url = 'https://mirror.example/index.json'; name = 'Mirror Repo' },
-        [ordered]@{ localPath = (Join-Path $repoDir 'haetae.json'); url = 'https://vpm.rerac.dev/index.json'; name = 'Project Haetae' },
+        [ordered]@{ localPath = (Join-Path $repoDir 'haetae.json'); url = 'https://haetae.rerac.dev/index.json'; name = 'Project Haetae' },
         [ordered]@{ localPath = (Join-Path $repoDir 'good.json'); url = 'https://GOOD.example/index.json'; name = 'Good Again' },
         [ordered]@{ localPath = (Join-Path $repoDir 'missing.json'); url = 'https://gone.example/index.json'; name = 'Gone Repo' },
         [ordered]@{ localPath = 'C:\Windows\win.ini'; url = 'https://outside.example/index.json'; name = 'Outside Path' }) }
@@ -238,7 +238,7 @@ function ExpectVcc($label, $overall, [string[]]$rules, [string[]]$absent = @(), 
 VccFixtures $false
 $v1 = ExpectVcc 'vcc-first' 'High' @('vcc.http', 'vcc.officialname', 'vcc.shadow', 'vcc.legacy', 'vcc.urldep', 'vcc.mirror', 'vcc.duprepo', 'vcc.unreadable', 'vcc.legacy.own', 'vcc.seen') @('{vcc.changed}', '{vcc.takeover}', 'win.ini', '[fonts]') -remember
 if ($v1 -notmatch '\{vcc\.legacy\.own\} \[Info') { Write-Host 'FAIL vcc: VRChat deleting its own SDK folder should be Info'; $fail++ }
-if ($v1 -notmatch '· dev\.rerac\.haetae 9\.0\.0' -or $v1 -match '· dev\.rerac\.haetae 0\.1\.0(?!  )') { Write-Host 'FAIL vcc: Haetae''s name is only for vpm.rerac.dev'; $fail++ }
+if ($v1 -notmatch '· dev\.rerac\.haetae 9\.0\.0' -or $v1 -match '· dev\.rerac\.haetae 0\.1\.0(?!  )') { Write-Host 'FAIL vcc: Haetae''s name is only for haetae.rerac.dev'; $fail++ }
 if ($v1 -notmatch 'com\.good\.tool 2\.0\.0  \(원래 저장소 Good Repo 1\.1\.0\)') { Write-Host 'FAIL vcc: shadow line'; $fail++ }
 if (-not (Test-Path $seen)) { Write-Host 'FAIL vcc: --remember wrote nothing'; $fail++ }
 ExpectVcc 'vcc-same' 'High' @('vcc.seen') @('{vcc.changed}', '{vcc.newver}', '{vcc.newpkg}', '{vcc.takeover}') | Out-Null
