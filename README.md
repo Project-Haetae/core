@@ -99,3 +99,8 @@ pwsh tests/unity.ps1  # Unity 2022.3에서 컴파일, Unity 안에서 실행해 
 받아서 검사 테스트는 실제 인터넷 대신 `tests/fetchserver.ps1`(127.0.0.1에서만 듣는 작은 서버)을 씁니다. 127.0.0.1의 `http`를 허용하는 스위치는 CLI의 `haetae fetch --test-loopback-http`에만 있고, Unity 창에서는 켤 수 없습니다.
 
 번역은 `tools/loc/ja.tsv`에 있습니다(한국어 원문 ⇥ 일본어). 고친 뒤 `tools/loc/gen.ps1`을 돌리면 `Loc.Ja.cs`가 다시 만들어집니다. `tests/run.ps1`도 매번 돌립니다.
+
+## 라이선스
+[MIT](LICENSE). VRChat 또는 Unity와 관계없는 비공식 도구입니다.
+
+Haetae는 패키지를 지키려고 만든 도구라서, 이름을 흉내 낸 가짜가 나오면 위험합니다. 이 저장소가 아닌 곳에서 받은 Haetae는 쓰지 마세요.
