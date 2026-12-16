@@ -318,6 +318,8 @@ foreach ($n in 'garbage', 'truncated') {
 
 # dynamic analysis: really runs inside the sandbox and must catch what the static check can't see
 if ($env:HAETAE_SKIP_DYNAMIC -ne '1') {
+    # runs that compile with the Unity editor's own tools; a machine without Unity (CI) says so and does the rest
+    if ($env:HAETAE_NO_UNITY -ne '1') {
     function ExpectRun($pkg, [string[]]$must, [string[]]$absent = @()) {
         $text = (& $cli run $pkg --runner (Join-Path $root 'Packages/com.haetae.editor/Runner~') 2>$null) -join "`n"
         $name = Split-Path $pkg -Leaf
@@ -363,6 +365,7 @@ if ($env:HAETAE_SKIP_DYNAMIC -ne '1') {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $ft = (& $cli run $floodPkg --runner (Join-Path $root 'Packages/com.haetae.editor/Runner~') 2>$null) -join "`n"
     if ($sw.Elapsed.TotalSeconds -gt 90 -or $ft -notmatch '\{run\.tamper\}') { Write-Host "FAIL flood not contained ($([int]$sw.Elapsed.TotalSeconds)s): $(($ft -split "`n")[0])"; $fail++ }
+    } else { Write-Host 'SKIP runs that need a Unity install (HAETAE_NO_UNITY=1): the sandbox checks below still run' }
     $sd = & $cli safedelete-test (Join-Path $out 'safedelete')
     if ($sd -ne 'safedelete ok') { Write-Host "FAIL $sd"; $fail++ }
     # sandbox itself: no network, no child processes, no personal folders

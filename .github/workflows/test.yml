@@ -29,4 +29,8 @@ jobs:
           dotnet-version: 9.0.x
       - name: Tests
         shell: pwsh
+        # no Unity on the runner: the runs that compile with Unity's own tools are skipped (and said so);
+        # static checks, fetch-and-check, and the sandbox's own walls (no network, no child process, no personal folders) still run
+        env:
+          HAETAE_NO_UNITY: '1'
         run: ./tests/run.ps1
