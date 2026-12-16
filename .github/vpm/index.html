@@ -1,21 +1,69 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" class="no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Project Haetae VPM</title>
-<style>
-  body { font-family: "Segoe UI", "Malgun Gothic", "Yu Gothic UI", sans-serif; background: #262626; color: #e8e8e8; max-width: 640px; margin: 64px auto; padding: 0 24px; line-height: 1.6; }
-  code { background: #333; padding: 2px 6px; border-radius: 3px; user-select: all; }
-  a { color: #43c383; }
-  p.faint { color: #9a9a9a; font-size: 14px; }
-</style>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Project Haetae — 넣기 전에, 먼저 열어 봅니다. VPM: https://haetae.rerac.dev/index.json">
+<meta name="theme-color" content="#ffffff">
+<title>Project Haetae</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
 </head>
 <body>
-<h1>Project Haetae</h1>
-<p>VCC 또는 Haetae 패키지 매니저에 이 저장소를 추가하세요.<br>VCC または Haetae パッケージマネージャーにこのリポジトリを追加してください。</p>
-<p><code>https://haetae.rerac.dev/index.json</code></p>
-<p><a href="https://github.com/Project-Haetae/core">github.com/Project-Haetae/core</a></p>
-<p class="faint">VRChat 또는 Unity와 관계없는 비공식 도구입니다. · VRChat および Unity とは関係のない非公式ツールです。</p>
+
+<header class="top">
+  <span class="langs" role="group" aria-label="Language">
+    <button type="button" data-set-lang="ko">한국어</button><button type="button" data-set-lang="ja">日本語</button>
+  </span>
+</header>
+
+<main>
+  <section class="hero">
+    <svg class="figure" viewBox="14 5 84 88" aria-hidden="true">
+      <g>
+        <path pathLength="1" d="M 36 21 C 37 15 40 11 45 9"/>
+        <path pathLength="1" d="M 39 22 C 31 18 21 22 18 30 C 16 35 18 40 23 41 L 31 41"/>
+        <path pathLength="1" d="M 25 41 C 25 46 29 48 31 52 C 33 62 31 74 31 88 L 39 88"/>
+        <path pathLength="1" d="M 41 23 C 49 21 55 27 53 33 C 51 38 45 36 46 32"/>
+        <path pathLength="1" d="M 44 40 C 52 38 58 44 56 50 C 54 55 48 53 49 49"/>
+        <path pathLength="1" d="M 56 36 C 63 44 76 50 80 64 C 83 74 82 82 80 88 L 70 88"/>
+        <path pathLength="1" d="M 61 88 C 61 80 65 72 73 68"/>
+        <path pathLength="1" d="M 81 64 C 90 60 94 50 90 42 C 87 36 80 38 82 43 C 84 47 88 45 88 42"/>
+        <path pathLength="1" d="M 26 29 L 27 29"/>
+      </g>
+    </svg>
+    <h1 class="fade">Project Haetae</h1>
+    <p class="tag fade"><span data-l="ko">넣기 전에, 먼저 열어 봅니다.</span><span data-l="ja">入れる前に、まず中を確かめる。</span></p>
+
+    <div class="pill fade">
+      <code id="listing">https://haetae.rerac.dev/index.json</code>
+      <button type="button" class="copy" data-copy="listing"><span class="c-idle"><span data-l="ko">복사</span><span data-l="ja">コピー</span></span><span class="c-done"><span data-l="ko">복사됨</span><span data-l="ja">コピー済み</span></span></button>
+    </div>
+    <p class="hint fade"><span data-l="ko">VCC 또는 Haetae 패키지 매니저에 추가하세요.</span><span data-l="ja">VCC または Haetae パッケージマネージャーに追加してください。</span></p>
+  </section>
+
+  <section class="points reveal">
+    <div><b><span data-l="ko">읽고</span><span data-l="ja">読む</span></b><span data-l="ko">스크립트와 DLL을 열어 봅니다.</span><span data-l="ja">スクリプトと DLL を開いて見ます。</span></div>
+    <div><b><span data-l="ko">돌려 보고</span><span data-l="ja">動かす</span></b><span data-l="ko">샌드박스 안에서만 실행합니다.</span><span data-l="ja">サンドボックスの中だけで実行します。</span></div>
+    <div><b><span data-l="ko">알려 줍니다</span><span data-l="ja">伝える</span></b><span data-l="ko">위험한 것은 위험하다고.</span><span data-l="ja">危険なものは危険だと。</span></div>
+  </section>
+
+  <section class="links reveal">
+    <a href="https://github.com/Project-Haetae/package-manager/releases" rel="noopener"><span data-l="ko">패키지 매니저</span><span data-l="ja">パッケージマネージャー</span> →</a>
+    <a href="https://github.com/Project-Haetae/core" rel="noopener">GitHub →</a>
+  </section>
+
+  <section class="versions reveal">
+    <div id="pkg-list"></div>
+  </section>
+</main>
+
+<footer>
+  <span data-l="ko">VRChat·Unity와 관계없는 비공식 도구 · MIT</span><span data-l="ja">VRChat・Unity とは無関係の非公式ツール · MIT</span>
+</footer>
+
 </body>
 </html>
