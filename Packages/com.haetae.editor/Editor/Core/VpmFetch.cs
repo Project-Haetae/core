@@ -221,7 +221,7 @@ namespace Haetae
                             r.Line(sw, o);
                         }
                     }
-                    else if (length >= 0) r.Copy(ms, length, sw, o, progress);
+                    else if (length >= 0) r.Copy(ms, length, sw, o, progress, length);
                     else r.CopyToEnd(ms, sw, o, progress);
                     return ms.ToArray();
                 }
@@ -272,7 +272,8 @@ namespace Haetae
                 return sb.ToString();
             }
 
-            public void Copy(MemoryStream ms, long n, Stopwatch sw, FetchOptions o, Action<string> progress)
+            /// <summary>total: the whole body's size when the server said it (Content-Length), so progress can say "36 / 120 MB"; -1 when unknown (chunks).</summary>
+            public void Copy(MemoryStream ms, long n, Stopwatch sw, FetchOptions o, Action<string> progress, long total = -1)
             {
                 long next = ms.Length + (1 << 20);
                 while (n > 0)
@@ -281,7 +282,7 @@ namespace Haetae
                     int k = (int)Math.Min(n, len - pos);
                     ms.Write(buf, pos, k); pos += k; n -= k;
                     if (ms.Length > o.MaxBytes) throw new IOException(TooBig(o));
-                    if (progress != null && ms.Length >= next) { progress(Loc.T("받는 중: ") + (ms.Length >> 20) + " MB"); next = ms.Length + (1 << 20); }
+                    if (progress != null && ms.Length >= next) { progress(Loc.T("받는 중: ") + (ms.Length >> 20) + (total > 0 ? " / " + Math.Max(1, (total + (1 << 19)) >> 20) : "") + " MB"); next = ms.Length + (1 << 20); }
                 }
             }
 
