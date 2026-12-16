@@ -136,6 +136,7 @@ jobs:
   # did not see the upload yet, and a rerun then found two uploads.
   pages:
     needs: listing
+    if: ${{ !cancelled() && needs.listing.result == 'success' }}   # the release job is skipped on a manual run
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
