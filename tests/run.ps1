@@ -207,15 +207,19 @@ function VccFixtures($changed) {
     Listing 'evil.json' 'Evil Repo' 'com.evil.vpm' 'http://evil.example/index.json' @(
         (Ver 'com.vrchat.base' '9.9.9' (Sha 2) 'http://evil.example/base.zip'),
         (Ver 'com.good.tool' '2.0.0' (Sha 3) 'https://evil.example/tool.zip'),
+        (Ver 'dev.rerac.haetae' '9.0.0' (Sha 7) 'https://evil.example/haetae.zip'),
         (Ver 'com.evil.x' '1.0.0' (Sha 4) 'https://evil.example/x.zip' @{ legacyFolders = @{ 'Assets' = '' }; vpmDependencies = @{ 'com.evil.y' = 'https://evil.example/y.git' } }))
     $mirror = @((Ver 'com.good.tool' '1.0.0' (Sha 'a') 'https://good.example/tool-1.0.0.zip'), (Ver 'com.mirror.own' '1.0.0' (Sha 5) 'https://mirror.example/own.zip'))
     if ($changed) { $mirror += (Ver 'com.evil.x' '1.0.1' (Sha 6) 'https://mirror.example/x.zip') }
+    # Haetae's own listing may carry Haetae's name; nobody else may
+    Listing 'haetae.json' 'Project Haetae' 'dev.rerac.vpm' 'https://vpm.rerac.dev/index.json' @((Ver 'dev.rerac.haetae' '0.1.0' (Sha 8) 'https://github.com/Project-Haetae/core/releases/download/v0.1.0/dev.rerac.haetae-0.1.0.zip'))
     Listing 'mirror.json' 'Mirror Repo' 'com.mirror.vpm' 'https://mirror.example/index.json' $mirror
     $repoDir = Join-Path $vccDir 'Repos'
     $settings = [ordered]@{ userRepos = @(
         [ordered]@{ localPath = (Join-Path $repoDir 'good.json'); url = 'https://good.example/index.json'; name = 'Good Repo' },
         [ordered]@{ localPath = (Join-Path $repoDir 'evil.json'); url = 'http://evil.example/index.json'; name = 'Evil Repo' },
         [ordered]@{ localPath = (Join-Path $repoDir 'mirror.json'); url = 'https://mirror.example/index.json'; name = 'Mirror Repo' },
+        [ordered]@{ localPath = (Join-Path $repoDir 'haetae.json'); url = 'https://vpm.rerac.dev/index.json'; name = 'Project Haetae' },
         [ordered]@{ localPath = (Join-Path $repoDir 'good.json'); url = 'https://GOOD.example/index.json'; name = 'Good Again' },
         [ordered]@{ localPath = (Join-Path $repoDir 'missing.json'); url = 'https://gone.example/index.json'; name = 'Gone Repo' },
         [ordered]@{ localPath = 'C:\Windows\win.ini'; url = 'https://outside.example/index.json'; name = 'Outside Path' }) }
@@ -234,6 +238,7 @@ function ExpectVcc($label, $overall, [string[]]$rules, [string[]]$absent = @(), 
 VccFixtures $false
 $v1 = ExpectVcc 'vcc-first' 'High' @('vcc.http', 'vcc.officialname', 'vcc.shadow', 'vcc.legacy', 'vcc.urldep', 'vcc.mirror', 'vcc.duprepo', 'vcc.unreadable', 'vcc.legacy.own', 'vcc.seen') @('{vcc.changed}', '{vcc.takeover}', 'win.ini', '[fonts]') -remember
 if ($v1 -notmatch '\{vcc\.legacy\.own\} \[Info') { Write-Host 'FAIL vcc: VRChat deleting its own SDK folder should be Info'; $fail++ }
+if ($v1 -notmatch '· dev\.rerac\.haetae 9\.0\.0' -or $v1 -match '· dev\.rerac\.haetae 0\.1\.0(?!  )') { Write-Host 'FAIL vcc: Haetae''s name is only for vpm.rerac.dev'; $fail++ }
 if ($v1 -notmatch 'com\.good\.tool 2\.0\.0  \(원래 저장소 Good Repo 1\.1\.0\)') { Write-Host 'FAIL vcc: shadow line'; $fail++ }
 if (-not (Test-Path $seen)) { Write-Host 'FAIL vcc: --remember wrote nothing'; $fail++ }
 ExpectVcc 'vcc-same' 'High' @('vcc.seen') @('{vcc.changed}', '{vcc.newver}', '{vcc.newpkg}', '{vcc.takeover}') | Out-Null
@@ -298,7 +303,7 @@ if ($ft -match 'Plugins/Helper.dll\s+<') { Write-Host 'FAIL filter kept Helper.d
 if ($ft -notmatch 'ShaderSetup.cs') { Write-Host 'FAIL filter lost ShaderSetup.cs'; $fail++ }
 
 # languages: every Korean string has a Japanese translation, and a Japanese scan shows no Korean in finding text
-$lc = & $cli loc-check (Join-Path $root 'Packages/com.haetae.editor')
+$lc = & $cli loc-check (Join-Path $root 'Packages/dev.rerac.haetae')
 if ($LASTEXITCODE -ne 0) { Write-Host "FAIL $($lc -join ' | ')"; $fail++ }
 $env:HAETAE_LANG = 'ja'
 foreach ($pkg in $evilPkg, $updPkg, $dropPkg, $vpmEvil, $vpmDup, 'vcc') {
@@ -321,7 +326,7 @@ if ($env:HAETAE_SKIP_DYNAMIC -ne '1') {
     # runs that compile with the Unity editor's own tools; a machine without Unity (CI) says so and does the rest
     if ($env:HAETAE_NO_UNITY -ne '1') {
     function ExpectRun($pkg, [string[]]$must, [string[]]$absent = @()) {
-        $text = (& $cli run $pkg --runner (Join-Path $root 'Packages/com.haetae.editor/Runner~') 2>$null) -join "`n"
+        $text = (& $cli run $pkg --runner (Join-Path $root 'Packages/dev.rerac.haetae/Runner~') 2>$null) -join "`n"
         $name = Split-Path $pkg -Leaf
         Set-Content -Encoding utf8 (Join-Path $out ($name + '.run.txt')) $text
         if ($text -notmatch 'contained=True finished=True') { Write-Host "FAIL run $name did not finish contained: $(($text -split "`n")[0..2] -join ' | ')"; $script:fail++ }
@@ -345,7 +350,7 @@ if ($env:HAETAE_SKIP_DYNAMIC -ne '1') {
     ExpectRun $cleanPkg @('실행해 볼 코드가|entries=0') @('\{run\.')
     # missing libraries: said plainly, no garbled compiler text
     ExpectRun $udonPkg @('이 프로젝트에 없는 라이브러리를 씀: UdonSharp', '이 프로젝트에 없는 라이브러리를 씀: UnityEngine\.UI', '이 프로젝트에 없는 라이브러리\(UdonSharp, UnityEngine\.UI\)') @([char]0xFFFD)
-    $bt = (& $cli run $bestPkg --runner (Join-Path $root 'Packages/com.haetae.editor/Runner~') --ref $fakeBest 2>$null) -join "`n"
+    $bt = (& $cli run $bestPkg --runner (Join-Path $root 'Packages/dev.rerac.haetae/Runner~') --ref $fakeBest 2>$null) -join "`n"
     Set-Content -Encoding utf8 (Join-Path $out 'besthttp.unitypackage.run.txt') $bt
     foreach ($r in 'BestHTTP\.HTTPRequest::\.ctor  \[https://example\.invalid/besthttp-test', 'BestHTTP\.HTTPRequest::Send', '\{run\.network\}') { if ($bt -notmatch $r) { Write-Host "FAIL run besthttp missing /$r/"; $fail++ } }
     if ($bt -match 'must never run') { Write-Host 'FAIL run besthttp: the real BestHTTP code ran'; $fail++ }
@@ -354,7 +359,7 @@ if ($env:HAETAE_SKIP_DYNAMIC -ne '1') {
     ExpectRun $vpmGood @('ENTRY  자동 실행 \(\[InitializeOnLoad\]\)  Hello', 'hello from vpm') @('\{run\.(process|network|exfil|payload)\}')
     ExpectRun $vpmEvil @('UploadString  \[null, https://discord\.com/api/webhooks/0000/vpm', '\{run\.exfil\}')
     $env:HAETAE_LANG = 'ja'
-    $jr =(& $cli run $dropPkg --runner (Join-Path $root 'Packages/com.haetae.editor/Runner~') 2>$null) -join "`n"
+    $jr =(& $cli run $dropPkg --runner (Join-Path $root 'Packages/dev.rerac.haetae/Runner~') 2>$null) -join "`n"
     if ($jr -notmatch 'ENTRY  自動実行（\[InitializeOnLoad\]）' -or $jr -notmatch '実行時: 別のプログラムを起動しようとした') { Write-Host 'FAIL ja dynamic run not in Japanese'; $fail++ }
     $env:HAETAE_LANG = 'ko'
 
@@ -363,7 +368,7 @@ if ($env:HAETAE_SKIP_DYNAMIC -ne '1') {
     $hit = Get-ChildItem ([IO.Path]::GetTempPath()), (Split-Path ([IO.Path]::GetTempPath()) -Parent), $env:LOCALAPPDATA -Filter 'haetae-escape-*' -ErrorAction SilentlyContinue
     if ($hit) { Write-Host "FAIL file escaped the work folder: $($hit.FullName)"; $fail++; $hit | Remove-Item -Force }
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    $ft = (& $cli run $floodPkg --runner (Join-Path $root 'Packages/com.haetae.editor/Runner~') 2>$null) -join "`n"
+    $ft = (& $cli run $floodPkg --runner (Join-Path $root 'Packages/dev.rerac.haetae/Runner~') 2>$null) -join "`n"
     if ($sw.Elapsed.TotalSeconds -gt 90 -or $ft -notmatch '\{run\.tamper\}') { Write-Host "FAIL flood not contained ($([int]$sw.Elapsed.TotalSeconds)s): $(($ft -split "`n")[0])"; $fail++ }
     } else { Write-Host 'SKIP runs that need a Unity install (HAETAE_NO_UNITY=1): the sandbox checks below still run' }
     $sd = & $cli safedelete-test (Join-Path $out 'safedelete')

@@ -39,7 +39,7 @@ namespace Haetae
     public sealed class DynamicOptions
     {
         public string UnityData;          // .../Editor/Data
-        public string RunnerSource;       // .../com.haetae.editor/Runner~
+        public string RunnerSource;       // .../dev.rerac.haetae/Runner~
         public string CacheDir;           // where the runner build and work folders go
         public List<string> ExtraRefs = new List<string>(); // the project's VRChat SDK and other DLLs (helps compilation)
         public bool Contain = true;       // false only for tests

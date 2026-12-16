@@ -1,0 +1,143 @@
+# A tag like v0.1.0 (same as package.json's version) tests Haetae, packs Packages/dev.rerac.haetae as a VPM zip,
+# attaches a build provenance attestation (anyone can check the zip was built here, from that commit), publishes the release,
+# then rebuilds the VPM listing at https://vpm.rerac.dev/index.json from every release.
+# No secrets but each job's own token; each job gets only the permissions it needs; actions pinned to a commit.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:      # rebuild the listing only
+
+permissions: {}
+
+env:
+  PACKAGE: dev.rerac.haetae
+
+jobs:
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write       # the release
+      id-token: write       # signing the attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Version from the tag
+        id: ver
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?)$') { throw "not a version tag: $env:TAG" }
+          $v = $Matches[1]
+          $pv = (Get-Content -Raw "Packages/$env:PACKAGE/package.json" | ConvertFrom-Json).version
+          if ($pv -ne $v) { throw "package.json says $pv but the tag says $v" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Tests
+        shell: pwsh
+        env:
+          HAETAE_NO_UNITY: '1'
+        run: ./tests/run.ps1
+
+      - name: Pack
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          New-Item -ItemType Directory -Force dist, out | Out-Null
+          $name = "$env:PACKAGE-$env:VERSION.zip"
+          # package.json at the root of the zip, as VPM expects; forward slashes in entry names
+          [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path "Packages/$env:PACKAGE").Path, "$PWD/dist/$name", 'Optimal', $false)
+          $sha = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  $name" | Set-Content -Encoding ascii "dist/$name.sha256"
+          # this version's entry in the VPM listing
+          $m = Get-Content -Raw "Packages/$env:PACKAGE/package.json" | ConvertFrom-Json
+          $m | Add-Member url "https://github.com/$env:REPO/releases/download/$env:TAG/$name"
+          $m | Add-Member zipSHA256 $sha
+          $m | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8NoBOM dist/listing-entry.json
+          $notes = (Get-Content -Raw .github/release-notes.md).Replace('{VERSION}', $env:VERSION).Replace('{SHA256}', $sha).Replace('{ZIP}', $name)
+          Set-Content -Encoding utf8 out/notes.md $notes
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.zip
+
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          # 0.x is a preview
+          $pre = if ($env:VERSION.StartsWith('0.') -or $env:VERSION.Contains('-')) { '--prerelease' } else { '--latest' }
+          gh release create $env:TAG (Get-ChildItem dist).FullName --title "Project Haetae $env:VERSION" --notes-file out/notes.md $pre
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  listing:
+    needs: release
+    if: ${{ !cancelled() && (needs.release.result == 'success' || needs.release.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read        # reading the releases
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/vpm
+      - name: Build index.json from the releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          $versions = [ordered]@{}
+          $tags = gh release list -R $env:REPO --limit 500 --exclude-drafts --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($t in $tags) {
+            $tmp = New-Item -ItemType Directory -Force "entries/$t"
+            gh release download $t -R $env:REPO -p listing-entry.json -D $tmp 2>$null
+            if ($LASTEXITCODE -ne 0) { Write-Host "no listing entry in $t"; continue }
+            $m = Get-Content -Raw "$tmp/listing-entry.json" | ConvertFrom-Json
+            if ($m.name -ne $env:PACKAGE) { throw "$t lists $($m.name), not $env:PACKAGE" }
+            if ($m.url -notlike "https://github.com/$env:REPO/releases/download/*") { throw "$t points outside this repository's releases: $($m.url)" }
+            if ($m.zipSHA256 -notmatch '^[0-9a-f]{64}$') { throw "$t has no SHA-256" }
+            $versions[$m.version] = $m
+          }
+          $listing = [ordered]@{
+            name = 'Project Haetae'
+            id = 'dev.rerac.vpm'
+            url = 'https://vpm.rerac.dev/index.json'
+            author = 'Project Haetae'
+            packages = [ordered]@{ $env:PACKAGE = [ordered]@{ versions = $versions } }
+          }
+          New-Item -ItemType Directory -Force site | Out-Null
+          $listing | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8NoBOM site/index.json
+          Copy-Item .github/vpm/index.html site/index.html
+          Write-Host "versions: $($versions.Keys -join ', ')"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -243,7 +243,7 @@ namespace Haetae
                 }
 
                 if (!VpmManifest.NameRx.IsMatch(p.Name)) r.Add("vcc.badname", "· " + name);
-                else if (!r.Info.Official && VpmManifest.IsOfficialName(p.Name)) r.Add("vcc.officialname", "· " + name + " " + Show(p.Latest.Version));
+                else if (VpmManifest.IsOfficialName(p.Name) && !VpmManifest.ListingOwnsName(r.Key, r.Info.Official, p.Name)) r.Add("vcc.officialname", "· " + name + " " + Show(p.Latest.Version));
                 var m = p.Latest.Manifest;
                 var inner = Str(m, "name");
                 if (inner != null && inner != p.Name) r.Add("vcc.namemismatch", "· " + name + "  ≠  " + Show(inner));
@@ -509,7 +509,7 @@ namespace Haetae
                         Loc.T("https가 아닌 주소라서, 같은 네트워크(공용 와이파이 등)에 있는 누군가가 중간에서 목록이나 패키지를 바꿔치기할 수 있습니다.\n") + list);
                 case "vcc.officialname":
                     return F(rule, Severity.High, Category.Overwrite, Loc.T("공식 패키지 이름으로 올림"),
-                        Loc.T("VRChat 공식 저장소가 아닌데 VRChat·Unity 공식 패키지 이름을 씁니다. 이 저장소가 더 높은 버전을 올리면 VCC가 공식 패키지 대신 이것을 설치할 수 있습니다.\n") + list);
+                        Loc.T("그 이름의 공식 저장소가 아닌데 VRChat·Unity 공식 패키지나 이 검사 도구의 이름을 씁니다. 이 저장소가 더 높은 버전을 올리면 VCC가 공식 패키지 대신 이것을 설치할 수 있습니다.\n") + list);
                 case "vcc.badname":
                     return F(rule, Severity.High, Category.Overwrite, Loc.T("설치 폴더 이름이 이상한 패키지"),
                         Loc.T("패키지 이름이 그대로 설치 폴더(Packages/이름)가 됩니다. 정상적인 형식(com.회사.이름)이 아니라서 다른 곳에 파일을 쓰려는 것일 수 있습니다.\n") + list);

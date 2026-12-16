@@ -13,7 +13,7 @@ if (-not (Test-Path "$proj\Packages\manifest.json")) {
 # reference the package in place
 $manifest = Get-Content "$proj\Packages\manifest.json" -Raw | ConvertFrom-Json
 $deps = @{}; $manifest.dependencies.PSObject.Properties | ForEach-Object { $deps[$_.Name] = $_.Value }
-$deps['com.haetae.editor'] = 'file:../../../Packages/com.haetae.editor'
+$deps['dev.rerac.haetae'] = 'file:../../../Packages/dev.rerac.haetae'
 $manifest.dependencies = [pscustomobject]$deps
 $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 "$proj\Packages\manifest.json"
 
@@ -32,8 +32,8 @@ $log = "$out\unity-smoke.log"
 $p = Start-Process $unity -ArgumentList @('-batchmode', '-nographics', '-projectPath', "`"$proj`"", '-executeMethod', 'Haetae.Tests.HaetaeSmoke.Run', '-logFile', "`"$log`"") -PassThru
 $p.PriorityClass = 'BelowNormal'; $p.WaitForExit()
 
-$errors = Select-String -Path $log -Pattern '(com.haetae.editor|Smoke).*error CS\d+' | ForEach-Object { $_.Line.Trim() } | Select-Object -Unique
-$warns = Select-String -Path $log -Pattern 'com.haetae.editor.*warning CS\d+' | ForEach-Object { $_.Line.Trim() } | Select-Object -Unique
+$errors = Select-String -Path $log -Pattern '(dev.rerac.haetae|Smoke).*error CS\d+' | ForEach-Object { $_.Line.Trim() } | Select-Object -Unique
+$warns = Select-String -Path $log -Pattern 'dev.rerac.haetae.*warning CS\d+' | ForEach-Object { $_.Line.Trim() } | Select-Object -Unique
 if ($errors) { Write-Host 'COMPILE ERRORS:'; $errors | ForEach-Object { Write-Host "  $_" } }
 if ($warns) { Write-Host 'WARNINGS:'; $warns | ForEach-Object { Write-Host "  $_" } }
 if (Test-Path "$out\unity-smoke.txt") { Get-Content "$out\unity-smoke.txt" } else { Write-Host "no smoke result (exit $($p.ExitCode)); see $log" }

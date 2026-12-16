@@ -123,7 +123,7 @@ static class Program
             var o = new DynamicOptions
             {
                 UnityData = @"C:\Program Files\Unity\Hub\Editor\2022.3.22f1\Editor\Data",
-                RunnerSource = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "Packages", "com.haetae.editor", "Runner~")),
+                RunnerSource = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "Packages", "dev.rerac.haetae", "Runner~")),
                 CacheDir = Path.Combine(Path.GetTempPath(), "Haetae"),
             };
             for (int i = 2; i < args.Length; i++)

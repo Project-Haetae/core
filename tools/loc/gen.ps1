@@ -23,5 +23,5 @@ foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'ja.tsv'))) {
 [void]$sb.AppendLine('        };')
 [void]$sb.AppendLine('    }')
 [void]$sb.AppendLine('}')
-[IO.File]::WriteAllText((Join-Path $root 'Packages/com.haetae.editor/Editor/Core/Loc.Ja.cs'), $sb.ToString(), (New-Object Text.UTF8Encoding $false))
+[IO.File]::WriteAllText((Join-Path $root 'Packages/dev.rerac.haetae/Editor/Core/Loc.Ja.cs'), $sb.ToString(), (New-Object Text.UTF8Encoding $false))
 "Loc.Ja.cs: $($seen.Count) entries"

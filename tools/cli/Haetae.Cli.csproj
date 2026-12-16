@@ -9,6 +9,6 @@
     <AssemblyName>haetae</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\..\Packages\com.haetae.editor\Editor\Core\*.cs" LinkBase="Core" />
+    <Compile Include="..\..\Packages\dev.rerac.haetae\Editor\Core\*.cs" LinkBase="Core" />
   </ItemGroup>
 </Project>

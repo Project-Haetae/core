@@ -44,7 +44,7 @@ namespace Haetae
                     Loc.T("패키지 이름 '") + name + Loc.T("'은(는) 정상적인 형식(com.회사.이름)이 아닙니다. 이 이름이 그대로 설치 폴더가 되므로, Packages 밖이나 다른 패키지 폴더에 파일을 쓰려는 것일 수 있습니다.")));
             else if (IsOfficialName(name))
                 found.Add(F("vpm.officialname", Severity.High, Category.Overwrite, Loc.T("공식 패키지 이름을 씀"),
-                    Loc.T("이름이 '") + name + Loc.T("'입니다. 설치하면 같은 이름의 공식 패키지(VRChat SDK·Unity·이 검사 도구)를 대신하게 됩니다. VRChat·Unity 공식 저장소에서 직접 받은 것이 아니라면 사칭입니다.")));
+                    Loc.T("이름이 '") + name + Loc.T("'입니다. 설치하면 같은 이름의 공식 패키지(VRChat SDK·Unity·이 검사 도구)를 대신하게 됩니다. VRChat·Unity 공식 저장소(이 검사 도구는 vpm.rerac.dev)에서 직접 받은 것이 아니라면 사칭입니다.")));
 
             // 의존성
             var deps = new List<string>();
@@ -99,9 +99,27 @@ namespace Haetae
             return found;
         }
 
-        internal static bool IsOfficialName(string name)
+        /// <summary>Haetae's own VPM listing: the only one that may carry Haetae's name.</summary>
+        public const string HaetaeListing = "https://vpm.rerac.dev/index.json";
+
+        /// <summary>Haetae's name, and the one it had before (copies from the repository may still use it; no listing may carry it).</summary>
+        public static bool IsHaetaeName(string name) => name == "dev.rerac.haetae" || name == "com.haetae.editor";
+
+        /// <summary>A name only its owner's listing may carry: VRChat's and Unity's packages, and Haetae itself.</summary>
+        public static bool IsOfficialName(string name)
         {
-            return name.StartsWith("com.vrchat.", StringComparison.Ordinal) || name.StartsWith("com.unity.", StringComparison.Ordinal) || name == "com.haetae.editor";
+            return name.StartsWith("com.vrchat.", StringComparison.Ordinal) || name.StartsWith("com.unity.", StringComparison.Ordinal) || IsHaetaeName(name);
+        }
+
+        /// <summary>
+        /// Whether this listing is the one that owns this protected name: VRChat's (the caller says whether it is) for
+        /// com.vrchat.* and com.unity.*, Haetae's own listing (exactly that https address) for dev.rerac.haetae.
+        /// </summary>
+        public static bool ListingOwnsName(string listingUrl, bool vrchatOfficialListing, string name)
+        {
+            if (name == "com.haetae.editor") return false;
+            if (name == "dev.rerac.haetae") return string.Equals((listingUrl ?? "").Trim(), HaetaeListing, StringComparison.OrdinalIgnoreCase);
+            return vrchatOfficialListing;
         }
 
         internal static bool LegacyDanger(string p)

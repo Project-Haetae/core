@@ -7,7 +7,9 @@
 `.unitypackage` を**インポートする前に**開いて確認する Unity エディターツールです。中のスクリプトや DLL が危険なことをしないか確認し、選んだファイルだけをインポートできます。VCC でインストールする VPM パッケージ（zip）と、VCC に追加したリポジトリも点検します。
 
 ## インストール
-`Packages/com.haetae.editor` をプロジェクトに追加します。プロジェクトの `Packages/` フォルダーにそのままコピーするか、Package Manager > Add package from disk でフォルダー内の `package.json` を選んでください。
+- **VCC または [Haetae パッケージマネージャー](https://github.com/Project-Haetae/package-manager)**: リポジトリ `https://vpm.rerac.dev/index.json` を追加してから、プロジェクトに **Project Haetae**（`dev.rerac.haetae`）を追加します。
+- **zip で**: [Releases](https://github.com/Project-Haetae/core/releases) から `dev.rerac.haetae-<バージョン>.zip` をダウンロードし、プロジェクトの `Packages/dev.rerac.haetae` フォルダーに展開します。zip は GitHub Actions がこのリポジトリのソースからビルドしたもので、`gh attestation verify <zip> -R Project-Haetae/core` で確認できます。
+- **ソースから**: `Packages/dev.rerac.haetae` をプロジェクトの `Packages/` フォルダーにコピーするか、Package Manager > Add package from disk でフォルダー内の `package.json` を選びます。
 
 ## 使い方
 - **Assets > Import Package > 검사 후 가져오기 ・ 検査してインポート (Project Haetae)...** または **Tools > Project Haetae > 검사 후 가져오기 ・ 検査してインポート...**
@@ -103,4 +105,4 @@ pwsh tests/unity.ps1  # Unity 2022.3 でのコンパイル、Unity 内での実�
 ## ライセンス
 [MIT](LICENSE)。VRChat および Unity とは関係のない非公式ツールです。
 
-Haetae はパッケージから身を守るためのツールなので、名前をまねた偽物が出回ると危険です。このリポジトリ以外から入手した Haetae は使わないでください。
+Haetae はパッケージから身を守るためのツールなので、名前をまねた偽物が出回ると危険です。このリポジトリと `vpm.rerac.dev` 以外から入手した Haetae は使わないでください。

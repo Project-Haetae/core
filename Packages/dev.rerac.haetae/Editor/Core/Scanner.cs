@@ -8,7 +8,9 @@ namespace Haetae
 {
     public static class Scanner
     {
-        public const string SelfPackage = "Packages/com.haetae.editor";
+        public const string SelfPackage = "Packages/dev.rerac.haetae";
+        /// <summary>The folder Haetae lived in before it got its own ID (copies from the repository may still be there).</summary>
+        public const string OldSelfPackage = "Packages/com.haetae.editor";
 
         public static ScanReport ScanFile(string path)
         {
@@ -186,7 +188,7 @@ namespace Haetae
 
             // VPM zip은 파일 전체가 Packages/<이름>에 놓인다. 이름이 공식 패키지면 패키지 단위(vpm.officialname)로 한 번만 알린다.
             if (vpm) { }
-            else if (p.StartsWith(SelfPackage, StringComparison.OrdinalIgnoreCase) || p.IndexOf("/Haetae/", StringComparison.OrdinalIgnoreCase) >= 0)
+            else if (p.StartsWith(SelfPackage, StringComparison.OrdinalIgnoreCase) || p.StartsWith(OldSelfPackage, StringComparison.OrdinalIgnoreCase) || p.IndexOf("/Haetae/", StringComparison.OrdinalIgnoreCase) >= 0)
                 Report.Add(it, "path.self", Severity.High, Category.Overwrite, Loc.T("검사 도구 자체를 바꾸려 함"),
                     Loc.T("이 검사 도구의 파일을 덮어쓰거나 끼워 넣으려 합니다."), 0, null);
             else if (it.HasAsset && (p.StartsWith("Packages/com.vrchat", StringComparison.OrdinalIgnoreCase) || p.StartsWith("Assets/VRCSDK", StringComparison.OrdinalIgnoreCase)
