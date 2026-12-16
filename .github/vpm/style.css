@@ -31,9 +31,9 @@ main { max-width: 640px; margin: 0 auto; padding: 0 24px; }
 h1 { margin: 0; font-size: clamp(30px, 5vw, 40px); font-weight: 600; letter-spacing: -.02em; line-height: 1.2; }
 .tag { margin: 10px 0 36px; color: var(--sub); font-size: clamp(16px, 2.2vw, 18px); }
 
-.pill { display: flex; align-items: center; gap: 4px; max-width: 100%; padding: 5px 5px 5px 18px; border: 1px solid var(--line); border-radius: 999px; background: var(--soft); }
+.pill { display: flex; align-items: center; gap: 18px; max-width: 100%; padding: 7px 7px 7px 24px; border: 1px solid var(--line); border-radius: 999px; background: var(--soft); }
 .pill code { font-family: var(--mono); font-size: 14px; white-space: nowrap; overflow-x: auto; user-select: all; }
-.copy { flex: none; font: inherit; font-size: 13px; font-weight: 600; color: #fff; background: var(--ink); border: 0; border-radius: 999px; padding: 7px 14px; cursor: pointer; transition: opacity .2s; }
+.copy { flex: none; font: inherit; font-size: 13px; font-weight: 600; color: #fff; background: var(--ink); border: 0; border-radius: 999px; padding: 8px 16px; cursor: pointer; transition: opacity .2s; }
 .copy:hover { opacity: .82; }
 .copy .c-done { display: none; }
 .copy.done .c-idle { display: none; }
@@ -89,7 +89,8 @@ h1.fade { animation-delay: .35s; }
 }
 
 @media (max-width: 520px) {
-  .pill { padding-left: 14px; }
+  .pill { padding-left: 16px; gap: 10px; }
+  .copy { padding: 8px 13px; }
   .pill code { font-size: 11.5px; }
   .points div { grid-template-columns: 1fr; gap: 2px; }
 }
