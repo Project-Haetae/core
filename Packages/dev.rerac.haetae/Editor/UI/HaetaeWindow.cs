@@ -44,6 +44,9 @@ namespace Haetae.UI
         [NonSerialized] VccPackage fetchPkg;
         [NonSerialized] VpmFetch.Got fetched;     // kept in memory only (for a language change); never written to disk
         volatile string fetchProgress;
+        [NonSerialized] bool unityMode;            // a result for a package in Unity's own import window (ImportWatch)
+        [NonSerialized] EditorWindow unityImport;  // that window; null once it is closed
+        [NonSerialized] Func<ScanReport> unityRescan;
 
         ScanReport report;
         Task<ScanReport> scanTask;
@@ -62,6 +65,17 @@ namespace Haetae.UI
         {
             var w = Prepare();
             w.StartScan(path);
+            w.Show();
+            w.Focus();
+        }
+
+        /// <summary>Shows a result for the package open in Unity's own import window (null: that window has closed).</summary>
+        internal static void OpenUnityImport(ScanReport r, EditorWindow importWindow, Func<ScanReport> rescan)
+        {
+            var w = Prepare();
+            w.GoHome();
+            w.unityMode = true; w.unityImport = importWindow; w.unityRescan = rescan;
+            w.report = r;
             w.Show();
             w.Focus();
         }
@@ -86,6 +100,7 @@ namespace Haetae.UI
 
         void StartAudit()
         {
+            unityMode = false; unityImport = null; unityRescan = null;
             vccMode = true;
             fromVcc = false; vccBack = null; fetchPkg = null; fetched = null;
             packagePath = null;
@@ -113,6 +128,7 @@ namespace Haetae.UI
         void GoHome()
         {
             if (dynTask != null) return;
+            unityMode = false; unityImport = null; unityRescan = null;
             packagePath = null; report = null; scanTask = null; dyn = null; vccMode = false;
             fromVcc = false; vccBack = null; fetchPkg = null; fetched = null;
             excluded.Clear(); view = View.Summary; tileFilter = -1; catFilter = -1; selectedGuid = null; sourceFor = null;
@@ -167,6 +183,7 @@ namespace Haetae.UI
         {
             if (dynTask != null || scanTask != null) return;
             vccBack = report; vccView = view; vccSel = selectedGuid;
+            unityMode = false; unityImport = null; unityRescan = null;
             vccMode = false; fromVcc = true; fetchPkg = p; fetched = null; fetchProgress = null;
             packagePath = null; report = null; excluded.Clear();
             view = View.Summary; tileFilter = -1; catFilter = -1; selectedGuid = null; sourceFor = null; dyn = null; dynTask = null;
@@ -197,6 +214,7 @@ namespace Haetae.UI
 
         void StartScan(string path)
         {
+            unityMode = false; unityImport = null; unityRescan = null;
             vccMode = false;
             fromVcc = false; vccBack = null; fetchPkg = null; fetched = null;
             packagePath = path;
@@ -217,6 +235,12 @@ namespace Haetae.UI
         internal void Relocalize()
         {
             sTitle = null; // rebuild the styles
+            if (unityMode)
+            {
+                if (dynTask == null && scanTask == null && unityRescan != null) { var uv = view; var us = selectedGuid; report = null; dyn = null; scanTask = Task.Run(unityRescan); view = uv; selectedGuid = us; }
+                Repaint();
+                return;
+            }
             if (vccMode) { if (dynTask == null) RestartAudit(); Repaint(); return; }
             if (fromVcc)
             {
@@ -1402,7 +1426,7 @@ namespace Haetae.UI
             var toggle = new Rect(r.x + 10, r.y + 14, 18, 18);
             bool isPkg = it.Guid == PkgGuid;
             var repo = report.Vcc != null ? report.Vcc.Find(it.Guid) : null;
-            if (!report.NoImport && !isPkg)
+            if (!report.NoImport && !unityMode && !isPkg)
             {
                 bool include = GUI.Toggle(toggle, !off, GUIContent.none);
                 if (include == off) SetIncluded(it, include);
@@ -1462,7 +1486,7 @@ namespace Haetae.UI
             Label(new Rect(head.x + 42, head.y + 40, head.width - 42, 18), isPkg ? Loc.T("패키지 전체에 대한 내용") : KindText(it) + "   ·   " + Size(it.Size), sSmall, Sub);
             bool off = excluded.Contains(it.Guid);
             var tg = new Rect(head.x + 40, head.y + 60, 200, 20);
-            if (!report.NoImport && !isPkg)
+            if (!report.NoImport && !unityMode && !isPkg)
             {
                 bool include = GUI.Toggle(tg, !off, Loc.T(" 이 파일 가져오기"));
                 if (include == off) SetIncluded(it, include);
@@ -1637,6 +1661,23 @@ namespace Haetae.UI
                 if (GUI.Button(new Rect(remember.x - 88, vy, 78, 30), Loc.T("닫기"), sButton)) Close();
                 using (new EditorGUI.DisabledScope(report.Items.Count == 0))
                     if (GUI.Button(remember, new GUIContent(Loc.T("지금 목록을 기준으로 삼기"), Loc.T("다음 점검 때 이 목록과 비교해서, 새로 올라오거나 바뀐 버전을 알려 드립니다.")), sPrimary)) RememberVcc();
+                return;
+            }
+            if (unityMode)
+            {
+                float uy = r.y + (r.height - 30) / 2;
+                bool open = unityImport != null;
+                var cancelRect = new Rect(r.xMax - 196, uy, 176, 30);
+                var closeR = new Rect(cancelRect.x - 88, uy, 78, 30);
+                Label(new Rect(r.x + 20, uy, (open ? closeR.x : r.xMax - 98) - r.x - 30, 30),
+                    open ? Loc.T("Unity 가져오기 창에 열린 패키지입니다. 가져오기는 그 창에서 계속하거나 취소합니다.") : Loc.T("Unity 가져오기 창이 닫혔습니다."),
+                    new GUIStyle(sBody) { alignment = TextAnchor.MiddleLeft, wordWrap = false, clipping = TextClipping.Clip }, Sub);
+                if (!open) { if (GUI.Button(new Rect(r.xMax - 98, uy, 78, 30), Loc.T("닫기"), sButton)) Close(); return; }
+                if (GUI.Button(closeR, Loc.T("닫기"), sButton)) Close();
+                var old = GUI.backgroundColor;
+                if (report.Overall == Severity.High) GUI.backgroundColor = SevColor(Severity.High);
+                if (GUI.Button(cancelRect, Loc.T("Unity 가져오기 취소"), sPrimary)) { ImportWatch.Cancel(unityImport); unityImport = null; GUI.backgroundColor = old; GUIUtility.ExitGUI(); }
+                GUI.backgroundColor = old;
                 return;
             }
             if (report.IsVpm)

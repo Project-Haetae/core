@@ -66,6 +66,18 @@ namespace Haetae
             return report;
         }
 
+        /// <summary>Items read some other way (UnityPackageReader.FromFiles on what Unity's import window unpacked), checked like a package.</summary>
+        public static ScanReport ScanItems(List<PackageItem> items, string name)
+        {
+            var report = new ScanReport { PackageName = name };
+            var sw = Stopwatch.StartNew();
+            report.Items.AddRange(items);
+            foreach (var it in items) report.TotalBytes += it.Size;
+            Analyze(report, 0);
+            report.Seconds = sw.Elapsed.TotalSeconds;
+            return report;
+        }
+
         static ScanReport ScanBytes(byte[] bytes, string name, int depth)
         {
             var report = new ScanReport { PackageName = name };

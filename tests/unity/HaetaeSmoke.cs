@@ -33,6 +33,14 @@ namespace Haetae.Tests
             EditorApplication.delayCall += () => UI.HaetaeWindow.Open(pkg);
         }
 
+        /// <summary>For looking by hand: Unity's own import window on a package (HAETAE_SHOW), as a double-click would open it.</summary>
+        public static void OpenUnityImportForLook()
+        {
+            var pkg = Environment.GetEnvironmentVariable("HAETAE_SHOW");
+            if (string.IsNullOrEmpty(pkg)) return;
+            EditorApplication.delayCall += () => AssetDatabase.ImportPackage(pkg, true);
+        }
+
         /// <summary>For looking at the window by hand: the VCC repository check on this PC (reads only).</summary>
         public static void OpenVccForLook()
         {
@@ -106,6 +114,24 @@ namespace Haetae.Tests
                 foreach (var it in drop.Items) foreach (var f in it.Findings) if (f.RuleId == "run.process" && f.Detail.Contains("powershell")) sawProcess = true;
                 Check(sawProcess, "dynamic saw powershell launch");
 
+                // Unity's own import window: the files Unity unpacks for it, checked as ImportWatch does (the window itself needs a GUI).
+                var asm = typeof(EditorWindow).Assembly;
+                var util = asm.GetType("UnityEditor.PackageUtility");
+                var extract = util.GetMethod("ExtractAndPrepareAssetList", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                var args = new object[] { Path.Combine(outDir, "evil.unitypackage"), null, null };
+                var unityItems = extract.Invoke(null, args) as Array;
+                var watch = typeof(UI.HaetaeWindow).Assembly.GetType("Haetae.UI.ImportWatch");
+                var scanUnity = watch.GetMethod("ScanUnityItems", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                var fromWindow = scanUnity.Invoke(null, new object[] { unityItems, "evil" }) as ScanReport;
+                int code = 0; foreach (var it in fromWindow.Items) if (it.Kind == ItemKind.Script && it.ContentComplete) code++;
+                Check(unityItems != null && unityItems.Length > 0 && fromWindow.Overall == Severity.High && HasRule(fromWindow, "proc.start") && code > 0,
+                    "Unity import window's files checked: " + (unityItems == null ? "no items" : unityItems.Length + " items, " + code + " scripts, " + fromWindow.Overall));
+                var pkgPaths = new HashSet<string>();
+                foreach (var it in evil.Items) if (it.HasAsset) pkgPaths.Add(it.Path);
+                int same = 0;
+                foreach (var it in fromWindow.Items) if (pkgPaths.Contains(it.Path)) same++;
+                Check(same == pkgPaths.Count && fromWindow.Items.Count == pkgPaths.Count, "same files as the package scan: " + same + " / " + fromWindow.Items.Count + " / " + pkgPaths.Count);
+
                 var excluded = new HashSet<string>();
                 foreach (var it in upd.Items) if (it.FileName == "UpdateChecker.cs") excluded.Add(it.Guid);
                 Check(excluded.Count == 1, "found UpdateChecker guid");
@@ -162,6 +188,13 @@ namespace Haetae.Tests
             log.Add(failures == 0 ? "UNITY ALL PASS" : failures + " UNITY FAILURE(S)");
             File.WriteAllLines(Path.Combine(outDir, "unity-smoke.txt"), log.ToArray());
             EditorApplication.Exit(failures == 0 ? 0 : 1);
+        }
+
+        static int CountFiles(ScanReport r)
+        {
+            int n = 0;
+            foreach (var it in r.Items) if (it.HasAsset) n++;
+            return n;
         }
 
         static bool HasRule(ScanReport r, string id)

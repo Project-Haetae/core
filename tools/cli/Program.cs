@@ -93,7 +93,7 @@ static class Program
                 for (int i = 0; i < lines.Length; i++)
                 {
                     var l = lines[i];
-                    if (l.TrimStart().StartsWith("//") || l.Contains("[MenuItem(") || l.Contains("const string InterceptMenu") || l.Contains("const string Menu")) continue;
+                    if (l.TrimStart().StartsWith("//") || l.Contains("[MenuItem(") || System.Text.RegularExpressions.Regex.IsMatch(l, @"const string \w*Menu\w* = ")) continue;   // menu names carry both languages
                     foreach (System.Text.RegularExpressions.Match m in rx.Matches(l))
                     {
                         total++;

@@ -194,6 +194,44 @@ namespace Haetae
             return items;
         }
 
+        /// <summary>
+        /// One item from files already on disk (what Unity's own import window has unpacked), read with the same
+        /// limits as a package: the first 1 MB of any file, all of a script, DLL or nested package up to 256 MB.
+        /// </summary>
+        public static PackageItem FromFiles(string guid, string path, string assetFile, string metaFile)
+        {
+            var it = new PackageItem { Guid = guid ?? "", Path = path ?? "" };
+            if (!string.IsNullOrEmpty(metaFile) && File.Exists(metaFile))
+            {
+                it.HasMeta = true;
+                it.Meta = Encoding.UTF8.GetString(ReadUpTo(metaFile, 256 * 1024));
+            }
+            if (!string.IsNullOrEmpty(assetFile) && File.Exists(assetFile))
+            {
+                it.HasAsset = true;
+                it.Size = new FileInfo(assetFile).Length;
+                it.Content = ReadUpTo(assetFile, FirstPassCap);
+                if (it.Content.LongLength < it.Size && it.Size <= FullCap && NeedsFullContent(it))
+                    it.Content = ReadUpTo(assetFile, FullCap);
+                it.ContentComplete = it.Content.LongLength == it.Size;
+            }
+            return it;
+        }
+
+        static byte[] ReadUpTo(string file, long max)
+        {
+            using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var buf = new byte[(int)Math.Min(max, s.Length)];
+                int got = 0, n;
+                while (got < buf.Length && (n = s.Read(buf, got, buf.Length - got)) > 0) got += n;
+                if (got == buf.Length) return buf;
+                var cut = new byte[got];
+                Buffer.BlockCopy(buf, 0, cut, 0, got);
+                return cut;
+            }
+        }
+
         static bool NeedsFullContent(PackageItem it)
         {
             switch (it.Extension)

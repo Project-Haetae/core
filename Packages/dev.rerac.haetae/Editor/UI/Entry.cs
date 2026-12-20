@@ -22,8 +22,8 @@ namespace Haetae.UI
             Loc.Current = saved == "ja" ? Lang.Japanese : saved == "ko" ? Lang.Korean
                         : Application.systemLanguage == SystemLanguage.Japanese ? Lang.Japanese : Lang.Korean;
             DragAndDrop.AddDropHandler(OnProjectDrop);
-            AssetDatabase.importPackageStarted += OnImportStarted;
-            AssetDatabase.importPackageCompleted += OnImportEnded;
+            // Unity reports "started" as soon as its import window opens, so the note waits for a finished import.
+            AssetDatabase.importPackageCompleted += OnImportCompleted;
             AssetDatabase.importPackageCancelled += OnImportEnded;
             AssetDatabase.importPackageFailed += (n, e) => OnImportEnded(n);
         }
@@ -84,9 +84,11 @@ namespace Haetae.UI
             return DragAndDropVisualMode.Copy;
         }
 
-        static void OnImportStarted(string packageName)
+        static void OnImportCompleted(string packageName)
         {
-            if (ImportingThroughChecker != null) return;
+            bool ours = ImportingThroughChecker != null;
+            ImportingThroughChecker = null;
+            if (ours || ImportWatch.Checked(packageName)) return;
             Debug.LogWarning("[Haetae] '" + (packageName ?? "").Replace("<", "‹").Replace(">", "›") + Loc.T("' 패키지를 검사 없이 가져왔습니다. ")
                              + Loc.T("다음부터는 Assets > Import Package > 검사 후 가져오기를 쓰거나, 파일을 프로젝트 창에 끌어다 놓으세요."));
         }
