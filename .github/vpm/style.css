@@ -63,6 +63,8 @@ h1 { margin: 0; font-size: clamp(30px, 5vw, 40px); font-weight: 600; letter-spac
 .ver a:hover { text-decoration: underline; }
 
 footer { text-align: center; padding: 56px 24px 40px; color: var(--faint); font-size: 12px; }
+footer .nw { white-space: nowrap; }
+@media (max-width: 560px) { footer .nw { display: block; white-space: normal; } footer .sep { display: none; } }
 
 /* motion: the figure is drawn once, the rest fades in quietly */
 .figure path { opacity: 0; stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .8s var(--ease) forwards; }   /* opacity 0 until drawn: a round cap would show a dot */
