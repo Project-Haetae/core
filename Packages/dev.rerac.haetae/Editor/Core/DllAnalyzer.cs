@@ -16,7 +16,8 @@ namespace Haetae
         public bool Is64;
         public readonly List<string> TypeRefs = new List<string>();
         public readonly List<string> MemberRefs = new List<string>();   // Namespace.Type::Member
-        public readonly List<string> NativeImports = new List<string>(); // module!function
+        public readonly List<string> NativeImports = new List<string>(); // module!function (P/Invoke)
+        public readonly List<string> PeImports = new List<string>();     // module!function (PE import·delay-load 표)
         public readonly List<string> AssemblyRefs = new List<string>();
         public readonly List<string> UserStrings = new List<string>();
         public readonly List<string> DefinedNames = new List<string>();  // 자기 타입·메서드 이름
@@ -36,6 +37,7 @@ namespace Haetae
                 item.Kind = ItemKind.NativeBinary;
                 Report.Add(item, "dll.native", Severity.High, Category.Native, Loc.T("네이티브 DLL (내용 검사 불가)"),
                     Loc.T("C/C++ 등으로 만든 기계어 파일입니다. 이 도구로는 안을 들여다볼 수 없고, 로드되면 PC에서 무엇이든 할 수 있습니다. 믿을 수 있는 배포처인지 확인하세요."), 0, null);
+                CheckPeImports(item, pe);
                 return;
             }
             if (pe.Error != null)
@@ -44,6 +46,7 @@ namespace Haetae
             if (!pe.ILOnly)
                 Report.Add(item, "dll.mixed", Severity.High, Category.Native, Loc.T("네이티브 코드가 섞인 DLL"),
                     Loc.T("C++/CLI처럼 기계어가 함께 들어 있어 내용 전체를 검사할 수 없습니다."), 0, null);
+            if (!pe.ILOnly) CheckPeImports(item, pe);
 
             if (Scanner.ProtectedAssembly(pe.AssemblyName))
                 Report.Add(item, "dll.name", Severity.High, Category.Overwrite, Loc.T("공식 어셈블리 이름을 쓰는 DLL"),
@@ -130,6 +133,34 @@ namespace Haetae
                     (pe.AssemblyName != null ? pe.AssemblyName + " → " : "") + string.Join(", ", pe.AssemblyRefs.ToArray()), 0, null);
         }
 
+        /// <summary>
+        /// 네이티브 코드가 가져오는 Windows 함수(import 표). 코드는 못 보지만 무엇을 부를 수 있는지는 보인다.
+        /// 가져오는 함수가 거의 없고 LoadLibrary·GetProcAddress뿐이면, 실제로 부를 함수를 숨겨 둔 것(패커)일 수 있다.
+        /// </summary>
+        static void CheckPeImports(PackageItem item, PeInfo pe)
+        {
+            if (pe.PeImports.Count == 0) return;
+            foreach (var rule in Rules.NativeImports)
+            {
+                var hits = new List<string>();
+                foreach (var imp in pe.PeImports) if (rule.Pattern.IsMatch(imp) && !hits.Contains(imp)) hits.Add(imp);
+                if (hits.Count == 0) continue;
+                var detail = (rule.Detail == null ? "" : rule.Detail + "\n") + Loc.T("가져오는 함수: ") + string.Join(", ", hits.GetRange(0, Math.Min(4, hits.Count)).ToArray())
+                             + (hits.Count > 4 ? Loc.T(" 외 ") + (hits.Count - 4) + Loc.T("개") : "");
+                Report.Add(item, rule.Id, rule.Severity, rule.Category, rule.Title, detail, 0, null);
+            }
+            bool load = false, proc = false;
+            foreach (var imp in pe.PeImports)
+            {
+                var fn = imp.Substring(imp.IndexOf('!') + 1);
+                if (fn.StartsWith("LoadLibrary", StringComparison.OrdinalIgnoreCase) || fn == "LdrLoadDll") load = true;
+                if (fn == "GetProcAddress" || fn == "LdrGetProcedureAddress") proc = true;
+            }
+            if (load && proc && pe.PeImports.Count <= 8)
+                Report.Add(item, "native.packed", Severity.Medium, Category.Obfuscation, Loc.T("가져오는 함수를 숨김"),
+                    Loc.T("Windows 함수를 ") + pe.PeImports.Count + Loc.T("개만 가져오고, 나머지는 실행 중에 찾아 부릅니다. 압축하거나 숨긴 DLL에서 흔한 모양입니다.\n") + string.Join(", ", pe.PeImports.ToArray()), 0, null);
+        }
+
         static string Trim(string s) { s = s.Replace("\n", " ").Replace("\r", " "); return s.Length > 140 ? s.Substring(0, 137) + "..." : s; }
 
         static bool LooksObfuscated(string n)
@@ -170,14 +201,10 @@ namespace Haetae
             pe.Is64 = magic == 0x20B;
             int dirBase = opt + (pe.Is64 ? 112 : 96);
             int numDirs = I32(b, dirBase - 4);
-            if (numDirs <= 14) return;
-            int cliRva = I32(b, dirBase + 14 * 8);
-            if (cliRva == 0) return;
-            pe.IsManaged = true;
 
             int secTable = opt + optSize;
             var secs = new List<int[]>();
-            for (int i = 0; i < numSections; i++)
+            for (int i = 0; i < numSections && i < 96; i++)
             {
                 int s = secTable + i * 40;
                 secs.Add(new[] { I32(b, s + 12), Math.Max(I32(b, s + 8), I32(b, s + 16)), I32(b, s + 20) }); // va, size, rawptr
@@ -187,6 +214,15 @@ namespace Haetae
                 foreach (var s in secs) if (rva >= s[0] && rva < s[0] + s[1]) return rva - s[0] + s[2];
                 throw new FormatException(Loc.T("RVA 범위 밖"));
             };
+
+            // 가져오는 Windows 함수(import·delay-load 표): 네이티브 DLL도 실행하지 않고 무엇을 부르는지 알 수 있다
+            try { if (numDirs > 1) ReadImports(b, I32(b, dirBase + 8), off, pe.Is64, false, pe.PeImports); } catch (Exception) { }
+            try { if (numDirs > 13) ReadImports(b, I32(b, dirBase + 13 * 8), off, pe.Is64, true, pe.PeImports); } catch (Exception) { }
+
+            if (numDirs <= 14) return;
+            int cliRva = I32(b, dirBase + 14 * 8);
+            if (cliRva == 0) return;
+            pe.IsManaged = true;
 
             int cli = off(cliRva);
             int metaRva = I32(b, cli + 8);
@@ -231,6 +267,52 @@ namespace Haetae
                     FindPes(b, (int)at + 4, len, row.Key, pe.EmbeddedPes, ref budget);
                 }
             }
+        }
+
+        /// <summary>
+        /// PE의 import 표(또는 delay-load 표)에서 "모듈!함수"를 읽는다. 서수로만 가져오는 함수는 "모듈!#번호".
+        /// 표가 비정상이어도 멈추도록 모듈·함수 수에 상한을 둔다.
+        /// </summary>
+        static void ReadImports(byte[] b, int dirRva, Func<int, int> off, bool is64, bool delay, List<string> outList)
+        {
+            if (dirRva == 0) return;
+            int d = off(dirRva), size = delay ? 32 : 20;
+            for (int n = 0; n < 512 && d + size <= b.Length && outList.Count < 4096; n++, d += size)
+            {
+                int nameRva, thunkRva;
+                if (delay)
+                {
+                    int attrs = I32(b, d);
+                    nameRva = I32(b, d + 4);
+                    thunkRva = I32(b, d + 16);   // import name table
+                    if (nameRva == 0) break;
+                    if ((attrs & 1) == 0) continue;   // 아주 옛날 형식(VA): 건너뜀
+                }
+                else
+                {
+                    int oft = I32(b, d), ft = I32(b, d + 16);
+                    nameRva = I32(b, d + 12);
+                    if (nameRva == 0 && oft == 0 && ft == 0) break;
+                    thunkRva = oft != 0 ? oft : ft;
+                }
+                string mod = CStr(b, off(nameRva), 256);
+                int t = off(thunkRva);
+                for (int k = 0; k < 4096 && outList.Count < 4096; k++, t += is64 ? 8 : 4)
+                {
+                    if (t + (is64 ? 8 : 4) > b.Length) break;
+                    long v = is64 ? BitConverter.ToInt64(b, t) : (uint)I32(b, t);
+                    if (v == 0) break;
+                    bool ordinal = is64 ? v < 0 : (v & 0x80000000L) != 0;
+                    outList.Add(mod + "!" + (ordinal ? "#" + (v & 0xFFFF) : CStr(b, off((int)(v & 0x7FFFFFFF)) + 2, 256)));
+                }
+            }
+        }
+
+        static string CStr(byte[] b, int at, int max)
+        {
+            int e = at;
+            while (e < b.Length && e - at < max && b[e] != 0) e++;
+            return Encoding.ASCII.GetString(b, at, e - at);
         }
 
         const int MaxInflate = 96 << 20;   // DLL 하나에서 풀어 볼 총량

@@ -36,6 +36,19 @@ def hardlink(tf):
     add(tf, G + '/pathname', b'Assets/P/Editor/E.cs')
     ti = tarfile.TarInfo(G + '/asset'); ti.type = tarfile.LNKTYPE; ti.linkname = 'zz/payload'; tf.addfile(ti)
 pkg('t_hardlink.unitypackage', hardlink)
+# hard link across items: a harmless-looking text file holds the code, and a .cs item's asset links to it
+G2 = 'fedcba9876543210fedcba9876543210'
+def hardcross(tf):
+    item(tf, G2, 'Assets/P/readme.txt', EVIL)
+    add(tf, G + '/pathname', b'Assets/P/Editor/E.cs')
+    ti = tarfile.TarInfo(G + '/asset'); ti.type = tarfile.LNKTYPE; ti.linkname = G2 + '/asset'; tf.addfile(ti)
+pkg('t_hardcross.unitypackage', hardcross)
+# hard-linked pathname: the code is a plain asset, its path (an Editor .cs) comes through a link
+def hardpath(tf):
+    add(tf, 'zz/path', b'Assets/P/Editor/E.cs')
+    ti = tarfile.TarInfo(G + '/pathname'); ti.type = tarfile.LNKTYPE; ti.linkname = 'zz/path'; tf.addfile(ti)
+    add(tf, G + '/asset', EVIL)
+pkg('t_hardpath.unitypackage', hardpath)
 # data after the end-of-archive marker (second gzip member)
 tail_raw = io.BytesIO()
 with tarfile.open(fileobj=tail_raw, mode='w', format=tarfile.GNU_FORMAT) as tf: item(tf, G, 'Assets/P/Editor/E.cs', EVIL)

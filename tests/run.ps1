@@ -221,8 +221,8 @@ Expect (Pack (Join-Path $fx 'bypass/benign') 'bypass-benign.unitypackage') 'Low'
 
 # tar structure tricks (made by fixtures/tar/make.py): the hidden script must still be found, and the package flagged
 foreach ($t in Get-ChildItem (Join-Path $fx 'tar') -Filter 'tar-*.unitypackage') {
-    $want = if ($t.Name -eq 'tar-hardlink.unitypackage') { @('pkg.structure') } else { @('pkg.structure', 'proc.start', 'combo.autorun') }
-    Expect $t.FullName 'High' $want | Out-Null
+    # hard links included: the content a link points to is scanned as that item's file
+    Expect $t.FullName 'High' @('pkg.structure', 'proc.start', 'combo.autorun') | Out-Null
 }
 # the copy Haetae imports holds only what was scanned: no tricks left, the script still there
 $tf = Join-Path $out 'tar-upper-filtered.unitypackage'
@@ -235,6 +235,16 @@ Put $packed 'Assets/Packed/Plugins/Packed.dll' ([IO.File]::ReadAllBytes((Join-Pa
 $pt = Expect (Pack $packed 'packed.unitypackage') 'High' @('dll.embedded', 'combo.exfil')
 if ($pt -notmatch "payload\.bin" -or $pt -notmatch "costura\.stage2\.dll\.compressed") { Write-Host 'FAIL packed: both resources should be named'; $fail++ }
 if ($pt -notmatch "\(내장 리소스 '[^']+' 안의 파일\)") { Write-Host 'FAIL packed: inner findings should be lifted'; $fail++ }
+
+# native DLLs: the Windows functions they import (import and delay-load tables), read without running anything
+$nat = Join-Path $fx 'native'
+foreach ($n in 'bad', 'packed', 'plain') {
+    $d = Join-Path $out "src_native_$n"
+    Get-ChildItem $nat -Filter "native-$n*.dll" | ForEach-Object { Put $d "Assets/Native/Plugins/$($_.Name)" ([IO.File]::ReadAllBytes($_.FullName)) }
+}
+Expect (Pack (Join-Path $out 'src_native_bad') 'native-bad.unitypackage') 'High' @('dll.native', 'native.proc', 'native.download', 'native.cred', 'native.net', 'native.inject') | Out-Null
+Expect (Pack (Join-Path $out 'src_native_packed') 'native-packed.unitypackage') 'High' @('dll.native', 'native.packed') | Out-Null
+Expect (Pack (Join-Path $out 'src_native_plain') 'native-plain.unitypackage') 'High' @('dll.native') @('{native.') | Out-Null
 
 # assemblies: joining or naming an SDK assembly is High; joining your own is fine
 Expect (Pack (Join-Path $fx 'asm/inject') 'asm-inject.unitypackage') 'High' @('asm.inject') | Out-Null

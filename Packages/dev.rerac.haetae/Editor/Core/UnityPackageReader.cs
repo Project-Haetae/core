@@ -12,6 +12,11 @@ namespace Haetae
         const long FirstPassCap = 1 << 20;
         // 전체 내용이 필요한 종류(스크립트, DLL, 중첩 패키지)의 상한.
         const long FullCap = 256L << 20;
+        // 하드 링크로 다른 항목의 내용을 가리키는 asset·pathname: 개수와 그렇게 읽는 총량의 상한(링크로 메모리를 부풀리지 못하게).
+        const int MaxLinks = 64;
+        const long LinkBudget = 256L << 20;
+
+        sealed class Link { public PackageItem Item; public string Part; public bool Filled; }
 
         /// <summary>Unity가 내보내는 .unitypackage에 들어 있는 항목 이름. 이 밖의 것은 만든 사람이 일부러 넣은 것이다.</summary>
         static readonly string[] KnownParts = { "pathname", "asset", "asset.meta", "preview.png" };
@@ -41,8 +46,34 @@ namespace Haetae
                 return it;
             };
 
+            // 하드 링크: 'guid/asset'이 다른 항목(대상)을 가리키면, 링크를 따르는 도구는 대상의 내용을 그 GUID의 파일로 꺼낸다.
+            // 대상 이름 → 그 내용을 받을 항목. 2차에서 대상을 만나면 내용을 채워 따로 검사한다.
+            var links = new Dictionary<string, List<Link>>(StringComparer.OrdinalIgnoreCase);
+            int linkCount = 0;
+
             TarReader.Read(stream, (e, data) =>
             {
+                if (e.Type == '1' && linkCount < MaxLinks)
+                {
+                    string lg, lp;
+                    bool esc;
+                    var target = WindowsPath(e.LinkName ?? "", out esc);
+                    if (!esc && target.Length > 0 && Split(e.Name, out lg, out lp, null) && (lp == "asset" || lp == "pathname"))
+                    {
+                        var main = get(lg);
+                        var l = new Link { Part = lp, Item = main };
+                        if (lp == "asset")
+                        {
+                            // 어느 쪽이 쓰일지 알 수 없으므로 링크로 가리킨 내용은 항상 따로 검사한다
+                            l.Item = new PackageItem { Guid = lg, HasAsset = true, Content = new byte[0] };
+                            copies[lg + "#link" + linkCount] = l.Item;
+                        }
+                        List<Link> list;
+                        if (!links.TryGetValue(target, out list)) links[target] = list = new List<Link>();
+                        list.Add(l);
+                        linkCount++;
+                    }
+                }
                 if (!e.IsFile) return;
                 total += e.Size;
                 string guid, part;
@@ -102,24 +133,61 @@ namespace Haetae
             }
             foreach (var kv in copies)
                 if (!kv.Value.ContentComplete && kv.Value.Size <= FullCap && NeedsFullContent(kv.Value)) need[kv.Key] = kv.Value;
-            if (need.Count > 0 && reopen != null)
+            if ((need.Count > 0 || links.Count > 0) && reopen != null)
             {
                 var count = new Dictionary<string, int>();
+                long budget = LinkBudget;
                 using (var s2 = reopen())
                 {
                     TarReader.Read(s2, (e, data) =>
                     {
+                        if (!e.IsFile) return;
+                        byte[] body = null;
                         string guid, part;
-                        if (!e.IsFile || !Split(e.Name, out guid, out part, null) || part != "asset") return;
-                        int n;
-                        count.TryGetValue(guid, out n);
-                        count[guid] = n + 1;
-                        PackageItem it;
-                        if (!need.TryGetValue(guid + "#" + n, out it)) return;
-                        it.Content = data.ReadUpTo(FullCap);
-                        it.ContentComplete = it.Content.LongLength == e.Size;
+                        if (Split(e.Name, out guid, out part, null) && part == "asset")
+                        {
+                            int n;
+                            count.TryGetValue(guid, out n);
+                            count[guid] = n + 1;
+                            PackageItem it;
+                            if (need.TryGetValue(guid + "#" + n, out it))
+                            {
+                                body = data.ReadUpTo(FullCap);
+                                it.Content = body;
+                                it.ContentComplete = body.LongLength == e.Size;
+                            }
+                        }
+                        bool esc;
+                        List<Link> ls;
+                        if (links.Count == 0 || !links.TryGetValue(WindowsPath(e.Name, out esc), out ls) || esc) return;
+                        if (body == null)
+                        {
+                            if (budget <= 0) return;
+                            body = data.ReadUpTo(Math.Min(FullCap, budget));
+                            budget -= body.LongLength;
+                        }
+                        foreach (var l in ls)
+                        {
+                            if (l.Part == "asset")
+                            {
+                                if (l.Filled) continue;   // 같은 이름의 대상이 또 있으면 첫 번째 것
+                                l.Item.Content = body;
+                                l.Item.Size = e.Size;
+                                l.Item.ContentComplete = body.LongLength == e.Size;
+                                l.Filled = true;
+                            }
+                            else if (string.IsNullOrEmpty(l.Item.Path))
+                            {
+                                var text = Encoding.UTF8.GetString(body, 0, (int)Math.Min(body.LongLength, 64 * 1024));
+                                int nl = text.IndexOfAny(new[] { '\n', '\r' });
+                                l.Item.Path = (nl < 0 ? text : text.Substring(0, nl)).Trim();
+                            }
+                        }
                     });
                 }
+                // 경로를 링크로 적은 항목: 따로 검사하는 사본들도 그 경로를 쓴다
+                foreach (var kv in copies)
+                    if (string.IsNullOrEmpty(kv.Value.Path)) kv.Value.Path = byGuid[kv.Value.Guid].Path ?? "";
             }
 
             totalBytes = total;

@@ -322,6 +322,33 @@ namespace Haetae
             { "cred.dpapi", "api.dpapi" },
         };
 
+        /// <summary>
+        /// 네이티브 DLL(혼합 모드 포함)이 import 표로 가져오는 Windows 함수. "모듈!함수"에 맞춘다.
+        /// 코드는 볼 수 없지만, 무엇을 부를 수 있는지는 알 수 있다. 네이티브 DLL의 등급(위험)은 그대로고, 이 항목은 더하기만 한다.
+        /// VirtualAlloc·LoadLibrary처럼 평범한 라이브러리도 늘 쓰는 함수는 넣지 않는다.
+        /// </summary>
+        public static readonly List<Rule> NativeImports = new List<Rule>
+        {
+            new Rule("native.proc", H, Category.Process, @"(?i)!(CreateProcess(AsUser|WithLogon|WithToken)?[AW]|ShellExecute(Ex)?[AW]|WinExec)$",
+                "다른 프로그램 실행", "네이티브 DLL이 프로그램을 실행하는 Windows 함수를 가져옵니다."),
+            new Rule("native.inject", H, Category.Process, @"(?i)!(VirtualAllocEx|WriteProcessMemory|CreateRemoteThread(Ex)?|NtWriteVirtualMemory|NtCreateThreadEx|RtlCreateUserThread|QueueUserAPC|SetThreadContext)$",
+                "다른 프로그램의 메모리 조작", "다른 프로세스에 코드를 써 넣고 실행할 때 쓰는 함수입니다."),
+            new Rule("native.download", H, Category.Network, @"(?i)!URLDownloadTo(Cache)?File[AW]$",
+                "파일 내려받기", "인터넷에서 파일을 내려받아 저장하는 함수입니다."),
+            new Rule("native.net", M, Category.Network, @"(?i)^(wininet|winhttp|urlmon|ws2_32|wsock32)(\.dll)?!",
+                "인터넷 통신", "네이티브 DLL이 인터넷 통신 라이브러리의 함수를 가져옵니다."),
+            new Rule("native.cred", H, Category.Credential, @"(?i)!(CryptUnprotectData|CredEnumerate[AW]|CredRead[AW]|LsaRetrievePrivateData)$",
+                "저장된 비밀번호·토큰 풀기", "브라우저나 Windows에 저장된 로그인 정보를 풀 때 쓰는 함수입니다."),
+            new Rule("native.keys", M, Category.Credential, @"(?i)!(SetWindowsHookEx[AW]|GetAsyncKeyState|RegisterRawInputDevices)$",
+                "키보드·마우스 입력 가로채기", "단축키 처리에도 쓰지만, 입력 내용을 몰래 기록하는 데도 쓰입니다."),
+            new Rule("native.registry", M, Category.Process, @"(?i)!Reg(SetValueEx|SetKeyValue|CreateKeyEx|DeleteKey(Ex)?|DeleteTree|DeleteValue)[AW]$",
+                "레지스트리 쓰기·삭제", null),
+            new Rule("native.system", H, Category.Process, @"(?i)!(CreateService[AW]|AdjustTokenPrivileges|RtlAdjustPrivilege|NtRaiseHardError)$",
+                "서비스 등록·권한 변경", "Windows 서비스를 만들거나 프로세스 권한을 바꾸는 함수입니다."),
+            new Rule("native.clipboard", L, Category.Credential, @"(?i)!GetClipboardData$",
+                "클립보드 읽기", null),
+        };
+
         /// <summary>네이티브 함수 이름 중 특히 위험한 것.</summary>
         public static readonly HashSet<string> DangerousImports = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase)
         {

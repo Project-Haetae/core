@@ -13,6 +13,7 @@ if (-not (Test-Path "$proj\Packages\manifest.json")) {
 # reference the package in place
 $manifest = Get-Content "$proj\Packages\manifest.json" -Raw | ConvertFrom-Json
 $deps = @{}; $manifest.dependencies.PSObject.Properties | ForEach-Object { $deps[$_.Name] = $_.Value }
+$deps.Remove('com.haetae.editor')   # the package's old ID
 $deps['dev.rerac.haetae'] = 'file:../../../Packages/dev.rerac.haetae'
 $manifest.dependencies = [pscustomobject]$deps
 $manifest | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 "$proj\Packages\manifest.json"
