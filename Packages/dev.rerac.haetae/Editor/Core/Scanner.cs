@@ -22,9 +22,11 @@ namespace Haetae
                 else
                 {
                     long total;
+                    var odd = new List<string>();
                     using (var s = File.OpenRead(path))
-                        report.Items.AddRange(UnityPackageReader.Read(s, () => File.OpenRead(path), out total));
+                        report.Items.AddRange(UnityPackageReader.Read(s, () => File.OpenRead(path), out total, odd));
                     report.TotalBytes = total;
+                    AddStructure(report, odd);
                 }
                 Analyze(report, 0);
             }
@@ -68,9 +70,27 @@ namespace Haetae
         {
             var report = new ScanReport { PackageName = name };
             long total;
-            report.Items.AddRange(UnityPackageReader.Read(new MemoryStream(bytes), () => new MemoryStream(bytes), out total));
+            var odd = new List<string>();
+            report.Items.AddRange(UnityPackageReader.Read(new MemoryStream(bytes), () => new MemoryStream(bytes), out total, odd));
+            AddStructure(report, odd);
             Analyze(report, depth);
             return report;
+        }
+
+        /// <summary>tar 구조 속임수: 검사기와 Unity가 서로 다른 파일을 볼 수 있다. 읽을 수 있는 내용은 모두 검사했다.</summary>
+        static void AddStructure(ScanReport report, List<string> odd)
+        {
+            if (odd.Count == 0) return;
+            var lines = new List<string>();
+            foreach (var o in odd) if (lines.Count < 8) lines.Add("· " + o);
+            if (odd.Count > 8) lines.Add(Loc.T("· 외 ") + (odd.Count - 8) + Loc.T("개"));
+            report.PackageFindings.Add(new Finding
+            {
+                RuleId = "pkg.structure", Severity = Severity.High, Category = Category.Obfuscation,
+                Title = Loc.T("패키지 구조 속임수"),
+                Detail = Loc.T("Unity가 만드는 .unitypackage에는 없는 구조입니다. 압축을 푸는 도구마다 다른 파일을 꺼낼 수 있어 검사를 피하는 데 쓰입니다. 읽을 수 있는 내용은 모두 검사했습니다. Haetae로 가져오면 검사한 내용만 담은 사본을 가져옵니다.\n")
+                         + string.Join("\n", lines.ToArray()),
+            });
         }
 
         static void Analyze(ScanReport report, int depth)
@@ -115,7 +135,7 @@ namespace Haetae
                         CheckRsp(it);
                         break;
                     case ItemKind.AssemblyDef:
-                        CheckAsmdef(it);
+                        CheckAsmdef(it, items);
                         break;
                     case ItemKind.NestedPackage:
                         CheckNested(it, depth);
@@ -157,7 +177,7 @@ namespace Haetae
             {
                 case ".cs": case ".js": case ".boo": it.Kind = ItemKind.Script; return;
                 case ".dll": case ".winmd": it.Kind = ItemKind.ManagedDll; return;
-                case ".asmdef": it.Kind = ItemKind.AssemblyDef; return;
+                case ".asmdef": case ".asmref": it.Kind = ItemKind.AssemblyDef; return;
                 case ".rsp": it.Kind = ItemKind.CompilerConfig; return;
                 case ".unitypackage": it.Kind = ItemKind.NestedPackage; return;
             }
@@ -180,6 +200,10 @@ namespace Haetae
                     "'" + p + Loc.T("' — 프로젝트 폴더 밖에 파일을 쓰려는 경로 형식입니다."), 0, null);
                 return;
             }
+            bool up;
+            if (UnityPackageReader.WindowsPath(p, out up) != p)
+                Report.Add(it, "path.disguise", Severity.High, Category.Obfuscation, Loc.T("모양을 바꿔 적은 경로"),
+                    "'" + p + Loc.T("' — 이름 끝의 점·공백이나 빈 폴더 이름이 들어 있습니다. Windows는 이것을 지우고 다른 이름으로 만들기 때문에, 검사기에 보이는 파일 종류와 실제로 생기는 파일이 다를 수 있습니다."), 0, null);
             if (p.StartsWith("ProjectSettings/"))
                 Report.Add(it, "path.settings", Severity.Medium, Category.Overwrite, Loc.T("프로젝트 설정 변경"),
                     Loc.T("가져오면 프로젝트 설정(") + it.FileName + Loc.T(")이 이 패키지의 것으로 바뀝니다."), 0, null);
@@ -223,6 +247,21 @@ namespace Haetae
                     Loc.T("프로젝트의 '") + existing + Loc.T("'와 같은 GUID입니다. 가져오면 그 파일이 이것으로 바뀌거나 옮겨질 수 있습니다."), 0, null);
             else if (!string.IsNullOrEmpty(existing) || project.FileExists(p))
                 Report.Add(it, "file.update", Severity.Info, Category.Overwrite, Loc.T("기존 파일 덮어쓰기"), Loc.T("프로젝트에 이미 있는 파일을 이 패키지의 것으로 바꿉니다."), 0, null);
+
+            // .asmref가 GUID로 가리키는 어셈블리가 프로젝트의 SDK·Unity·Haetae 것인지
+            if (it.Extension == ".asmref" && it.Content != null)
+            {
+                var target = JsonString(ScriptAnalyzer.Decode(it.Content), "reference") ?? "";
+                if (target.StartsWith("GUID:", StringComparison.OrdinalIgnoreCase))
+                {
+                    var at = project.PathForGuid(target.Substring(5).Trim().ToLowerInvariant());
+                    if (!string.IsNullOrEmpty(at) && (at.StartsWith("Packages/com.vrchat", StringComparison.OrdinalIgnoreCase) || at.StartsWith("Packages/com.unity.", StringComparison.OrdinalIgnoreCase)
+                        || at.StartsWith("Assets/VRCSDK", StringComparison.OrdinalIgnoreCase) || at.StartsWith("Assets/Udon/", StringComparison.OrdinalIgnoreCase)
+                        || at.StartsWith(SelfPackage, StringComparison.OrdinalIgnoreCase) || at.IndexOf("/Haetae/", StringComparison.OrdinalIgnoreCase) >= 0))
+                        Report.Add(it, "asm.inject", Severity.High, Category.Overwrite, Loc.T("공식 어셈블리에 코드 끼워 넣기"),
+                            Loc.T("이 폴더의 스크립트를 '") + at + Loc.T("' 어셈블리에 넣어 컴파일합니다. VRChat SDK·Unity·Haetae 내부에 그대로 접근할 수 있습니다."), 0, null);
+                }
+            }
         }
 
         static readonly Regex StdRef = new Regex(@"^[-/](r|reference):""?(System(\.[\w.]+)?|Microsoft\.[\w.]+|mscorlib|netstandard)(\.dll)?""?$", RegexOptions.IgnoreCase);
@@ -266,9 +305,71 @@ namespace Haetae
                     Loc.T("컴파일 옵션을 바꿉니다:\n") + string.Join("\n", other.ToArray()), 0, other[0]);
         }
 
-        static void CheckAsmdef(PackageItem it)
+        /// <summary>VRChat SDK·Unity·.NET·Haetae, 그리고 Unity가 미리 정해 둔 어셈블리 이름. 패키지가 이 이름을 쓰면 원래 어셈블리를 대신하거나 그 안에 섞인다.</summary>
+        internal static bool ProtectedAssembly(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            var n = name.Trim();
+            foreach (var p in new[] { "VRC.", "VRCSDK", "VRCCore", "UnityEngine", "UnityEditor", "Unity.", "Haetae", "Assembly-CSharp", "Assembly-UnityScript", "Assembly-Boo" })
+                if (n.StartsWith(p, StringComparison.OrdinalIgnoreCase)) return true;
+            foreach (var x in new[] { "mscorlib", "netstandard", "System", "System.Core" })
+                if (string.Equals(n, x, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        static string JsonString(string json, string key)
+        {
+            var m = Regex.Match(json, "\"" + key + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+            return m.Success ? Regex.Unescape(m.Groups[1].Value) : null;
+        }
+
+        static string AsmdefName(PackageItem it) { return it.Content != null ? JsonString(ScriptAnalyzer.Decode(it.Content), "name") : null; }
+
+        /// <summary>
+        /// .asmref는 이 폴더의 스크립트를 다른 어셈블리에 넣는다. SDK 어셈블리에 넣으면 SDK 내부(로그인·업로드)에 그대로 접근한다.
+        /// 같은 패키지의 asmdef를 가리키면 정상. GUID로 가리키는데 패키지 안에 없으면 프로젝트와 비교할 때(ApplyProject) 다시 본다.
+        /// </summary>
+        static void CheckAsmref(PackageItem it, List<PackageItem> items)
         {
             var json = it.Content != null ? ScriptAnalyzer.Decode(it.Content) : "";
+            var target = JsonString(json, "reference") ?? "";
+            var name = ResolveAsmref(target, items);
+            if (name != null && Own(name, items)) return;
+            if (ProtectedAssembly(name ?? target))
+                Report.Add(it, "asm.inject", Severity.High, Category.Overwrite, Loc.T("공식 어셈블리에 코드 끼워 넣기"),
+                    Loc.T("이 폴더의 스크립트를 '") + (name ?? target) + Loc.T("' 어셈블리에 넣어 컴파일합니다. VRChat SDK·Unity·Haetae 내부에 그대로 접근할 수 있습니다."), 0, null);
+            else if (!target.StartsWith("GUID:", StringComparison.OrdinalIgnoreCase))
+                Report.Add(it, "asm.join", Severity.Medium, Category.Overwrite, Loc.T("다른 패키지의 어셈블리에 코드 넣기"),
+                    Loc.T("이 폴더의 스크립트를 '") + target + Loc.T("' 어셈블리에 넣어 컴파일합니다. 그 패키지 내부에 접근할 수 있습니다."), 0, null);
+            else
+                Report.Add(it, "asm.join", Severity.Medium, Category.Overwrite, Loc.T("다른 패키지의 어셈블리에 코드 넣기"),
+                    Loc.T("이 폴더의 스크립트를 패키지 밖의 어셈블리(") + target + Loc.T(")에 넣어 컴파일합니다. 그 어셈블리 내부에 접근할 수 있습니다."), 0, null);
+        }
+
+        static string ResolveAsmref(string target, List<PackageItem> items)
+        {
+            if (!target.StartsWith("GUID:", StringComparison.OrdinalIgnoreCase)) return target.Length > 0 ? target : null;
+            var g = target.Substring(5).Trim().ToLowerInvariant();
+            foreach (var x in items)
+                if (x.Guid == g && x.Extension == ".asmdef") return AsmdefName(x);
+            return null;
+        }
+
+        static bool Own(string name, List<PackageItem> items)
+        {
+            foreach (var x in items)
+                if (x.Extension == ".asmdef" && string.Equals(AsmdefName(x), name, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        static void CheckAsmdef(PackageItem it, List<PackageItem> items)
+        {
+            if (it.Extension == ".asmref") { CheckAsmref(it, items); return; }
+            var json = it.Content != null ? ScriptAnalyzer.Decode(it.Content) : "";
+            var asmName = JsonString(json, "name");
+            if (ProtectedAssembly(asmName))
+                Report.Add(it, "asm.name", Severity.High, Category.Overwrite, Loc.T("공식 어셈블리 이름 사용"),
+                    Loc.T("어셈블리 이름이 '") + asmName + Loc.T("'입니다. VRChat SDK·Unity·Haetae가 쓰는 이름이라, 원래 어셈블리를 대신하거나 그것과 충돌합니다."), 0, null);
             if (Regex.IsMatch(json, "\"allowUnsafeCode\"\\s*:\\s*true"))
                 Report.Add(it, "asm.unsafe", Severity.Low, Category.Native, Loc.T("unsafe 코드 허용"), Loc.T("이 어셈블리는 포인터를 쓰는 코드를 컴파일할 수 있습니다."), 0, null);
             if (Regex.IsMatch(json, "\"overrideReferences\"\\s*:\\s*true"))
@@ -297,6 +398,8 @@ namespace Haetae
             }
             var worst = inner.Overall;
             var lines = new List<string>();
+            foreach (var f in inner.PackageFindings)
+                if (f.Severity >= Severity.Medium && lines.Count < 8) lines.Add("· " + f.Title);
             foreach (var sub in inner.Items)
                 foreach (var f in sub.Findings)
                     if (f.Severity >= Severity.Medium && lines.Count < 8) lines.Add("· " + sub.FileName + ": " + f.Title);
@@ -429,16 +532,29 @@ namespace Haetae
         /// </summary>
         static void CombineAcross(List<PackageItem> items)
         {
-            var asmdefDirs = new List<string>();
+            // 폴더 → 어셈블리 이름. asmref 폴더는 가리키는 어셈블리와 한 묶음이다.
+            var dirs = new List<KeyValuePair<string, string>>();
             foreach (var it in items)
-                if (it.Kind == ItemKind.AssemblyDef) { int s = it.Path.LastIndexOf('/'); asmdefDirs.Add(s < 0 ? "" : it.Path.Substring(0, s + 1)); }
+            {
+                if (it.Kind != ItemKind.AssemblyDef) continue;
+                int s = it.Path.LastIndexOf('/');
+                var dir = s < 0 ? "" : it.Path.Substring(0, s + 1);
+                string asm = null;
+                if (it.Extension == ".asmref")
+                {
+                    var target = it.Content != null ? JsonString(ScriptAnalyzer.Decode(it.Content), "reference") ?? "" : "";
+                    asm = ResolveAsmref(target, items) ?? target;
+                }
+                else asm = AsmdefName(it);
+                dirs.Add(new KeyValuePair<string, string>(dir, "asm:" + (asm ?? dir).ToLowerInvariant()));
+            }
             var groups = new Dictionary<string, List<PackageItem>>();
             foreach (var it in items)
             {
                 if (it.Kind != ItemKind.Script) continue;
-                string key = "";
-                foreach (var d in asmdefDirs)
-                    if (it.Path.StartsWith(d, StringComparison.OrdinalIgnoreCase) && d.Length >= key.Length) key = d;
+                string best = null, key = "";
+                foreach (var d in dirs)
+                    if (it.Path.StartsWith(d.Key, StringComparison.OrdinalIgnoreCase) && (best == null || d.Key.Length >= best.Length)) { best = d.Key; key = d.Value; }
                 if (!groups.ContainsKey(key)) groups[key] = new List<PackageItem>();
                 groups[key].Add(it);
             }

@@ -65,6 +65,21 @@ namespace Haetae
                         Detail = Loc.T("설치할 때 어느 쪽이 쓰일지 알 수 없습니다. 검사를 피하려는 zip 속임수에 쓰이는 방법이라, 모든 사본을 따로 검사했습니다.\n") + string.Join("\n", dups.ToArray()),
                     });
 
+                // Windows에 풀면 다른 이름이 되는 항목('A.cs.', 'a//b' 등): 검사기에 보이는 파일 종류와 실제로 생기는 파일이 다를 수 있다.
+                var odd = new List<string>();
+                foreach (var e in entries)
+                {
+                    var l = Light(e.Name).TrimEnd('/');
+                    if (l != Norm(e.Name).TrimEnd('/') && odd.Count < 8) odd.Add("· " + e.Name);
+                }
+                if (odd.Count > 0)
+                    found.Add(new Finding
+                    {
+                        RuleId = "zip.oddname", Severity = Severity.High, Category = Category.Obfuscation,
+                        Title = Loc.T("모양을 바꿔 적은 파일 이름"),
+                        Detail = Loc.T("이름 끝의 점·공백이나 빈 폴더 이름이 들어 있습니다. Windows는 이것을 지우고 다른 이름으로 만듭니다. 검사는 실제로 생길 이름을 기준으로 했습니다.\n") + string.Join("\n", odd.ToArray()),
+                    });
+
                 // package.json 위치: 보통 맨 위. 폴더 하나로 감싼 zip이면 그 안을 기준으로 삼는다.
                 string root = null;
                 foreach (var e in entries)
@@ -163,7 +178,15 @@ namespace Haetae
             }
         }
 
+        /// <summary>Windows에 풀렸을 때의 이름: 'A.cs.'·'A.cs '는 'A.cs', 'a//b'·'a/./b'는 'a/b'가 된다. 폴더 항목의 끝 '/'는 남긴다.</summary>
         static string Norm(string n)
+        {
+            bool up;
+            var c = UnityPackageReader.WindowsPath(n, out up);
+            return n.EndsWith("/") || n.EndsWith("\\") ? c + "/" : c;
+        }
+
+        static string Light(string n)
         {
             n = n.Replace('\\', '/');
             while (n.StartsWith("./")) n = n.Substring(2);
@@ -172,7 +195,7 @@ namespace Haetae
 
         static bool NeedsFull(string n)
         {
-            var ext = Path.GetExtension(n).ToLowerInvariant();
+            var ext = Path.GetExtension(n.TrimEnd('.', ' ')).ToLowerInvariant();
             switch (ext)
             {
                 case ".cs": case ".js": case ".boo": case ".dll": case ".winmd": case ".unitypackage": case ".rsp": case ".asmdef": case ".asmref": case ".json":

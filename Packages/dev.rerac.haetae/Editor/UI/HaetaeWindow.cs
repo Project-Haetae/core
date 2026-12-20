@@ -1711,7 +1711,9 @@ namespace Haetae.UI
             }
 
             string path = packagePath;
-            if (excluded.Count > 0)
+            // 구조 속임수가 있으면 검사기가 읽은 형태 그대로 다시 써서 가져온다(Unity가 검사하지 않은 내용을 꺼내지 못하게).
+            bool odd = report.PackageFindings.Exists(f => f.RuleId == "pkg.structure");
+            if (excluded.Count > 0 || odd)
             {
                 Directory.CreateDirectory("Temp/Haetae");
                 path = Path.GetFullPath(Path.Combine("Temp/Haetae", Path.GetFileNameWithoutExtension(packagePath) + Loc.T(" (선택).unitypackage")));

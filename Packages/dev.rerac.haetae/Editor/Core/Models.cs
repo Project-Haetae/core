@@ -58,7 +58,8 @@ namespace Haetae
         {
             get
             {
-                var name = FileName;
+                // Windows는 이름 끝의 점·공백을 버린다: 'A.cs.'도 'A.cs'로 만들어져 스크립트로 컴파일된다.
+                var name = FileName.TrimEnd('.', ' ');
                 int dot = name.LastIndexOf('.');
                 return dot < 0 ? "" : name.Substring(dot).ToLowerInvariant();
             }

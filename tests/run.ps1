@@ -199,6 +199,22 @@ if ($aPart -notmatch '\{combo\.autorun\}[^\n]*B\.cs') { Write-Host 'FAIL bypass-
 # ordinary editor code: interpolation, Assembly.Load("name"), a cache file, compression, a joined word
 Expect (Pack (Join-Path $fx 'bypass/benign') 'bypass-benign.unitypackage') 'Low' @('dyn.asmname', 'fs.write', 'obf.decompress') @('[High', '[Medium', '{str.') | Out-Null
 
+# tar structure tricks (made by fixtures/tar/make.py): the hidden script must still be found, and the package flagged
+foreach ($t in Get-ChildItem (Join-Path $fx 'tar') -Filter 'tar-*.unitypackage') {
+    $want = if ($t.Name -eq 'tar-hardlink.unitypackage') { @('pkg.structure') } else { @('pkg.structure', 'proc.start', 'combo.autorun') }
+    Expect $t.FullName 'High' $want | Out-Null
+}
+# the copy Haetae imports holds only what was scanned: no tricks left, the script still there
+$tf = Join-Path $out 'tar-upper-filtered.unitypackage'
+& $cli filter (Join-Path $fx 'tar/tar-upper.unitypackage') $tf | Out-Null
+Expect $tf 'High' @('proc.start') @('{pkg.structure}') | Out-Null
+
+# assemblies: joining or naming an SDK assembly is High; joining your own is fine
+Expect (Pack (Join-Path $fx 'asm/inject') 'asm-inject.unitypackage') 'High' @('asm.inject') | Out-Null
+Expect (Pack (Join-Path $fx 'asm/name') 'asm-name.unitypackage') 'High' @('asm.name') | Out-Null
+Expect (Pack (Join-Path $fx 'asm/other') 'asm-other.unitypackage') 'Medium' @('asm.join') @('{asm.inject}') | Out-Null
+Expect (Pack (Join-Path $fx 'asm/own') 'asm-own.unitypackage') 'Info' @() @('{asm.') | Out-Null
+
 # VCC repository check: a fake VCC folder (settings.json + downloaded listings)
 $vccDir = Join-Path $out 'vcc-fake'
 Remove-Item -Recurse -Force $vccDir -ErrorAction SilentlyContinue
@@ -328,6 +344,12 @@ $filtered = Join-Path $out 'evil-filtered.unitypackage'
 $ft = (& $cli scan $filtered) -join "`n"
 if ($ft -match 'Plugins/Helper.dll\s+<') { Write-Host 'FAIL filter kept Helper.dll'; $fail++ }
 if ($ft -notmatch 'ShaderSetup.cs') { Write-Host 'FAIL filter lost ShaderSetup.cs'; $fail++ }
+if ($ft -match '\{pkg\.structure\}') { Write-Host 'FAIL filter output looks like a structure trick'; $fail++ }
+
+# no ordinary package may look like a structure trick
+foreach ($t in Get-ChildItem $out -Filter '*.txt' | Where-Object { $_.Name -notlike 'tar-*' -or $_.Name -like 'tar-*-filtered*' }) {
+    if (Select-String -Path $t.FullName -Pattern '{pkg.structure}' -SimpleMatch -Quiet) { Write-Host "FAIL $($t.Name): pkg.structure on an ordinary package"; $fail++ }
+}
 
 # languages: every Korean string has a Japanese translation, and a Japanese scan shows no Korean in finding text
 $rp = & $cli rule-pairs

@@ -43,6 +43,10 @@ namespace Haetae
                 Report.Add(item, "dll.mixed", Severity.High, Category.Native, Loc.T("네이티브 코드가 섞인 DLL"),
                     Loc.T("C++/CLI처럼 기계어가 함께 들어 있어 내용 전체를 검사할 수 없습니다."), 0, null);
 
+            if (Scanner.ProtectedAssembly(pe.AssemblyName))
+                Report.Add(item, "dll.name", Severity.High, Category.Overwrite, Loc.T("공식 어셈블리 이름을 쓰는 DLL"),
+                    Loc.T("어셈블리 이름이 '") + pe.AssemblyName + Loc.T("'입니다. VRChat SDK·Unity·.NET·Haetae가 쓰는 이름이라, 그 어셈블리를 부르는 코드가 이 DLL을 대신 불러올 수 있습니다."), 0, null);
+
             var apis = new List<string>(pe.TypeRefs);
             apis.AddRange(pe.MemberRefs);
             foreach (var rule in Rules.Api)
