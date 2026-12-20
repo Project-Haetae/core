@@ -1,7 +1,7 @@
 {
   "name": "dev.rerac.haetae",
   "displayName": "Project Haetae",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "unity": "2019.4",
   "description": "Inspect a .unitypackage for risky scripts and DLLs (network, process launch, native calls, reflection, hidden code) before importing it, and import only the files you choose.",
   "keywords": ["security", "unitypackage", "vrchat", "import"],
