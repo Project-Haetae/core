@@ -57,6 +57,7 @@ namespace Haetae
                         Loc.T("문자열 안에 ") + lit.Value.Length + Loc.T("자짜리 인코딩된 데이터가 들어 있습니다. 숨긴 파일이나 코드일 수 있습니다."), line, Short(st.LineText(line)));
             }
             if (urls.Count > 0) Report.AddUrls(item, urls);
+            CheckBidi(item, st);
 
             foreach (Match m in ByteArray.Matches(st.Code))
             {
@@ -85,31 +86,69 @@ namespace Haetae
 
         static string Short(string s) { return s.Length > 120 ? s.Substring(0, 117) + "..." : s; }
 
-        static readonly Regex JustPlus = new Regex(@"^\s*\+\s*$", RegexOptions.Compiled);
+        static readonly Regex JoinSep = new Regex(@"^\s*[+,]\s*$", RegexOptions.Compiled);
+        static readonly Regex ReverseCall = new Regex(@"^\s*\.\s*Reverse\s*\(", RegexOptions.Compiled);
 
         /// <summary>
-        /// 문자열 상수와, "pow" + "ershell"처럼 상수끼리 + 로 이어 붙인 것을 합친 값.
-        /// 실행 중에 조립하는 문자열(string.Concat, char 배열 등)은 정적 분석으로 알 수 없다.
+        /// 문자열 상수(글자 하나짜리는 빼고)와, 상수끼리 이어 붙인 값.
+        /// 이어 붙이는 것: "pow" + "ershell", string.Concat("pow", "ershell"), string.Join("", "c", "md"),
+        /// new[] { 'c', 'm', 'd' }처럼 + 나 , 로만 떨어진 상수들. "llehsrewop".Reverse()는 뒤집은 값도 본다.
+        /// 계산으로 만드는 문자열은 정적 분석으로 알 수 없다(실행해 보기가 보완한다).
         /// </summary>
         static List<StringLiteral> WithJoined(SourceText st)
         {
-            var all = new List<StringLiteral>(st.Strings);
+            var lits = st.Strings;
+            var all = new List<StringLiteral>();
+            foreach (var l in lits)
+            {
+                if (!l.IsChar) all.Add(l);
+                if (l.End < st.Code.Length && ReverseCall.IsMatch(st.Code.Substring(l.End, Math.Min(40, st.Code.Length - l.End))))
+                {
+                    var a = l.Value.ToCharArray(); Array.Reverse(a);
+                    all.Add(new StringLiteral { Index = l.Index, End = l.End, Value = new string(a) });
+                }
+            }
             int k = 0;
-            while (k < st.Strings.Count)
+            while (k < lits.Count)
             {
                 int j = k;
-                var sb = new StringBuilder(st.Strings[k].Value);
-                while (j + 1 < st.Strings.Count)
+                var sb = new StringBuilder(lits[k].Value);
+                while (j + 1 < lits.Count && sb.Length < 65536)
                 {
-                    int from = st.Strings[j].End, to = st.Strings[j + 1].Index;
-                    if (to <= from || !JustPlus.IsMatch(st.Code.Substring(from, to - from))) break;
+                    int from = lits[j].End, to = lits[j + 1].Index;
+                    if (to <= from || to - from > 200 || !JoinSep.IsMatch(st.Code.Substring(from, to - from))) break;
                     j++;
-                    sb.Append(st.Strings[j].Value);
+                    sb.Append(lits[j].Value);
                 }
-                if (j > k) all.Add(new StringLiteral { Index = st.Strings[k].Index, End = st.Strings[j].End, Value = sb.ToString() });
+                if (j > k) all.Add(new StringLiteral { Index = lits[k].Index, End = lits[j].End, Value = sb.ToString() });
                 k = j + 1;
             }
             return all;
+        }
+
+        static readonly char[] Bidi = { '\u202A', '\u202B', '\u202C', '\u202D', '\u202E', '\u2066', '\u2067', '\u2068', '\u2069' };
+
+        /// <summary>
+        /// 코드·주석 속의 방향 제어 문자(Trojan Source): 화면에 보이는 순서와 컴파일러가 읽는 순서를 다르게 만든다.
+        /// 문자열 안(아랍어·히브리어 번역 등)은 정상일 수 있어 빼고 본다.
+        /// </summary>
+        static void CheckBidi(PackageItem item, SourceText st)
+        {
+            var src = st.Original;
+            int at = src.IndexOfAny(Bidi);
+            while (at >= 0)
+            {
+                bool inString = false;
+                foreach (var l in st.Strings) if (!l.IsChar && at > l.Index && at < l.End) { inString = true; break; }
+                if (!inString)
+                {
+                    int line = st.LineOf(at);
+                    Report.Add(item, "obf.bidi", Severity.Medium, Category.Obfuscation, Loc.T("코드 모양을 바꾸는 보이지 않는 문자"),
+                        Loc.T("방향 제어 문자가 코드나 주석에 들어 있습니다. 화면에 보이는 코드와 실제로 컴파일되는 코드가 다를 수 있습니다(Trojan Source)."), line, Short(st.LineText(line)));
+                    return;
+                }
+                at = src.IndexOfAny(Bidi, at + 1);
+            }
         }
     }
 

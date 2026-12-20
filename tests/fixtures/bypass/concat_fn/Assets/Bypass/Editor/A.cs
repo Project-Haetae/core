@@ -1,0 +1,1 @@
+class A { void F() { var s = string.Concat("pow", "ersh", "ell"); } }

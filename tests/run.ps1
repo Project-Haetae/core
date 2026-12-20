@@ -189,15 +189,25 @@ $bypass = [ordered]@{
     'concat'         = @('str.shell')
     'com_shell'      = @('proc.com', 'str.comobj')
     'gzip_loader'    = @('combo.hidden', 'obf.decompress')
+    'concat_fn'      = @('str.shell')
+    'char_array'     = @('str.shell')
+    'reverse'        = @('str.shell')
+    'b64_pe'         = @('str.embeddedpe')
+    'importer'       = @('auto.importer', 'combo.autorun')
+    'so_enable'      = @('auto.soenable', 'combo.autorun')
+    'build_cb'       = @('auto.build', 'combo.autorun')
 }
+Expect (Pack (Join-Path $fx 'bypass/bidi') 'bypass-bidi.unitypackage') 'Medium' @('obf.bidi') | Out-Null
+Expect (Pack (Join-Path $fx 'bypass/clipboard') 'bypass-clipboard.unitypackage') 'Low' @('cred.clipboard') | Out-Null
 foreach ($k in $bypass.Keys) {
     Expect (Pack (Join-Path $fx "bypass/$k") "bypass-$k.unitypackage") 'High' $bypass[$k] | Out-Null
 }
 $bs = Get-Content -Raw (Join-Path $out 'bypass-split_files.unitypackage.txt')
 $aPart = [regex]::Match($bs, '(?s)Editor/A\.cs  <.*?(?=\n  Assets/|$)').Value
 if ($aPart -notmatch '\{combo\.autorun\}[^\n]*B\.cs') { Write-Host 'FAIL bypass-split_files: A.cs should get combo.autorun naming B.cs'; $fail++ }
-# ordinary editor code: interpolation, Assembly.Load("name"), a cache file, compression, a joined word
-Expect (Pack (Join-Path $fx 'bypass/benign') 'bypass-benign.unitypackage') 'Low' @('dyn.asmname', 'fs.write', 'obf.decompress') @('[High', '[Medium', '{str.') | Out-Null
+# ordinary editor code: interpolation, Assembly.Load("name"), a cache file, compression, a joined word,
+# copying to the clipboard, a list of folder names, an Arabic string with direction marks
+Expect (Pack (Join-Path $fx 'bypass/benign') 'bypass-benign.unitypackage') 'Low' @('dyn.asmname', 'fs.write', 'obf.decompress') @('[High', '[Medium', '{str.', '{cred.clipboard}', '{obf.bidi}') | Out-Null
 
 # tar structure tricks (made by fixtures/tar/make.py): the hidden script must still be found, and the package flagged
 foreach ($t in Get-ChildItem (Join-Path $fx 'tar') -Filter 'tar-*.unitypackage') {

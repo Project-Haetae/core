@@ -1,0 +1,1 @@
+using UnityEngine; class A { string F() { return GUIUtility.systemCopyBuffer; } }

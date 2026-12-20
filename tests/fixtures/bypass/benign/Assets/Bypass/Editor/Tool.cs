@@ -14,5 +14,9 @@ class Tool : EditorWindow
         using (var f = new FileStream("Assets/Tool/cache.bin", FileMode.Create))
         using (var g = new GZipStream(f, CompressionMode.Compress)) g.WriteByte(1);
         var s = "Tex" + "ture";
+        GUIUtility.systemCopyBuffer = label;
+        var dirs = new[] { "Assets", "Plugins", "Editor" };
+        var rtl = "‫مرحبا‬";
+        if (GUILayout.Button("Copy")) EditorGUIUtility.systemCopyBuffer = string.Join(", ", dirs);
     }
 }

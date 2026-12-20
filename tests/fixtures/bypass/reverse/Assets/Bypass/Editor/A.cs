@@ -1,0 +1,1 @@
+using System.Linq; class A { void F() { var s = new string("llehsrewop".Reverse().ToArray()); } }

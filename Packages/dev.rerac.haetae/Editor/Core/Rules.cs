@@ -42,6 +42,19 @@ namespace Haetae
                 "에셋을 가져올 때마다 자동 실행", "AssetPostprocessor: 프로젝트에 파일이 들어올 때마다 호출됩니다."),
             new Rule("auto.editorupdate", L, Category.AutoRun, @"EditorApplication\s*\.\s*(update|delayCall|projectChanged|hierarchyChanged)\s*\+?=",
                 "에디터 이벤트에 상주", "EditorApplication 이벤트에 등록해 계속 실행됩니다."),
+            new Rule("auto.importer", L, Category.AutoRun, @":\s*(UnityEditor\s*\.\s*AssetImporters\s*\.\s*)?ScriptedImporter\b|\[\s*(UnityEditor\s*\.\s*AssetImporters\s*\.\s*)?ScriptedImporter\s*\(",
+                "파일을 가져올 때마다 자동 실행", "ScriptedImporter: 정해 둔 확장자의 파일이 프로젝트에 들어올 때마다 호출됩니다."),
+            new Rule("auto.modproc", L, Category.AutoRun, @":\s*(UnityEditor\s*\.\s*)?AssetModificationProcessor\b",
+                "저장·이동·삭제할 때마다 자동 실행", "AssetModificationProcessor: 에셋을 저장하거나 옮길 때마다 호출됩니다."),
+            new Rule("auto.build", L, Category.AutoRun, @"\b(IPreprocessBuildWithReport|IPostprocessBuildWithReport|IProcessSceneWithReport|IPreprocessBuild|IPostprocessBuild|IProcessScene|IPreprocessShaders|IVRCSDK\w*Callback)\b|\[\s*(UnityEditor\s*\.\s*Callbacks\s*\.\s*)?PostProcess(Build|Scene)\b",
+                "빌드·업로드할 때 자동 실행", "빌드하거나 VRChat에 업로드할 때마다 호출됩니다. 아바타·월드 최적화 도구도 흔히 씁니다."),
+            new Rule("auto.openasset", L, Category.AutoRun, @"\[\s*(UnityEditor\s*\.\s*Callbacks\s*\.\s*)?OnOpenAsset\b",
+                "에셋을 열 때 자동 실행", "[OnOpenAsset]: 프로젝트 창에서 에셋을 더블 클릭할 때 호출됩니다."),
+            new Rule("auto.playmode", L, Category.AutoRun, @"\[\s*(UnityEngine\s*\.\s*)?RuntimeInitializeOnLoadMethod\b|\[\s*(UnityEditor\s*\.\s*)?InitializeOnEnterPlayMode\b",
+                "플레이를 누르면 자동 실행", "플레이 모드에 들어갈 때 저절로 호출됩니다."),
+            // ScriptableObject는 에셋으로 불러오는 순간 OnEnable이 불린다(에디터에서도). 패키지에 그 에셋이 같이 들어 있으면 가져오자마자 실행된다.
+            new Rule("auto.soenable", L, Category.AutoRun, @":\s*(UnityEngine\s*\.\s*)?(ScriptableObject|ScriptableSingleton\s*<[^>]*>)\s*[\{,\r\n][\s\S]*?\bvoid\s+(OnEnable|OnValidate|Awake)\s*\(",
+                "에셋을 불러올 때 자동 실행", "ScriptableObject의 OnEnable·OnValidate·Awake는 그 에셋을 불러오는 순간 에디터에서도 실행됩니다."),
             new Rule("auto.executealways", I, Category.AutoRun, @"\[\s*(ExecuteInEditMode|ExecuteAlways)\b",
                 "편집 모드에서도 실행되는 컴포넌트", "씬에 놓인 상태에서 플레이하지 않아도 동작합니다."),
 
@@ -142,6 +155,9 @@ namespace Haetae
                 "XOR로 숨긴 문자열", "글자를 XOR 연산으로 감췄다가 풉니다."),
 
             // 자격 증명
+            // 쓰기(= 값)는 '복사' 버튼에서 흔하다. 읽기만 잡는다.
+            new Rule("cred.clipboard", L, Category.Credential, @"\bsystemCopyBuffer\b(?!\s*=[^=])|\bClipboard\s*\.\s*(GetText|GetData|GetDataObject)\s*\(",
+                "클립보드 읽기", "복사해 둔 내용을 읽습니다. 붙여넣기 기능에서 흔하지만, 복사한 비밀번호·주소를 가로채는 데도 쓰입니다."),
             new Rule("cred.dpapi", H, Category.Credential, @"\bProtectedData\s*\.\s*Unprotect\b",
                 "Windows 보호 데이터 해독 (DPAPI)", "브라우저 저장 비밀번호·쿠키를 풀 때 쓰는 기능입니다."),
         };
@@ -151,6 +167,9 @@ namespace Haetae
         {
             new Rule("str.webhook", H, Category.Credential, @"(?i)discord(app)?\.com/api/(v\d+/)?webhooks/|api\.telegram\.org/bot|hooks\.slack\.com/|webhook\.site\b|\.m\.pipedream\.net|requestbin\.",
                 "디스코드·텔레그램 웹훅 주소", "정보를 몰래 보내는 데 가장 흔히 쓰이는 통로입니다."),
+            // Base64·16진수로 적은 실행 파일 머리말("MZ"…). 코드 속에 DLL·EXE를 통째로 숨긴 것이다.
+            new Rule("str.embeddedpe", H, Category.Obfuscation, @"TVqQAAMAAAAEAAAA|\bTV(qQ|pQ|oA)AA[A-Za-z0-9+/]{60,}|(?i)\b4d5a90000300000004000000",
+                "문자열로 숨긴 실행 파일", "Base64·16진수로 적은 DLL·EXE가 들어 있습니다. 풀어서 불러오면 검사하지 못한 코드가 실행됩니다."),
             new Rule("str.comobj", H, Category.Process, @"(?i)\b(Shell\.Application|WScript\.Shell|Schedule\.Service|MMC20\.Application|ShellBrowserWindow|ShellWindows|Win32_Process|Win32_ScheduledJob)\b",
                 "프로그램을 실행하는 COM·WMI 이름", "Process 없이 다른 프로그램을 실행하거나 예약 작업을 만들 때 쓰는 Windows 기능 이름입니다."),
             new Rule("str.apiname", M, Category.DynamicCode, @"^(System\.Diagnostics\.Process(StartInfo)?|Microsoft\.Win32\.Registry(Key)?|System\.Reflection\.Assembly|System\.Runtime\.InteropServices\.Marshal|System\.Net\.(WebClient|Http\.HttpClient|Sockets\.\w+))(\s*,.*)?$|^(LoadFrom|LoadFile|UnsafeLoadFrom|GetDelegateForFunctionPointer)$",
@@ -225,7 +244,10 @@ namespace Haetae
                 "에디터 강제 종료", null),
             new Rule("api.fingerprint", L, Category.Process, @"^System\.Environment::get_(UserName|MachineName|UserDomainName)$",
                 "PC·사용자 식별 정보 읽기", null),
-            new Rule("api.autorun", L, Category.AutoRun, @"^UnityEditor\.(InitializeOnLoadAttribute|InitializeOnLoadMethodAttribute|Callbacks\.DidReloadScripts|AssetPostprocessor)$",
+            new Rule("api.autorun", L, Category.AutoRun, @"^UnityEditor\.(InitializeOnLoadAttribute|InitializeOnLoadMethodAttribute|Callbacks\.DidReloadScripts|AssetPostprocessor"
+                    + @"|AssetImporters\.ScriptedImporter(Attribute)?|AssetModificationProcessor|Callbacks\.(OnOpenAsset|PostProcessBuild|PostProcessScene)(Attribute)?|InitializeOnEnterPlayModeAttribute"
+                    + @"|Build\.(IPreprocessBuildWithReport|IPostprocessBuildWithReport|IProcessSceneWithReport|IPreprocessBuild|IPostprocessBuild|IProcessScene|IPreprocessShaders))$"
+                    + @"|^UnityEngine\.RuntimeInitializeOnLoadMethodAttribute$|^VRC\.SDKBase\.Editor\.BuildPipeline\.IVRCSDK\w*Callback$",
                 "에디터가 켜질 때 자동 실행", "DLL 안에 자동 실행 표시가 있습니다."),
             new Rule("api.harmony", M, Category.DynamicCode, @"^HarmonyLib\.",
                 "다른 코드를 실행 중에 바꿈 (Harmony)", null),
@@ -244,6 +266,8 @@ namespace Haetae
                 "에디터 이벤트에 상주", "EditorApplication 이벤트에 등록해 계속 실행됩니다."),
             new Rule("api.executealways", I, Category.AutoRun, @"^UnityEngine\.(ExecuteAlways|ExecuteInEditMode)$",
                 "편집 모드에서도 실행되는 컴포넌트", null),
+            new Rule("api.clipboard", L, Category.Credential, @"^UnityEngine\.GUIUtility::get_systemCopyBuffer$|^UnityEditor\.EditorGUIUtility::get_systemCopyBuffer$|^System\.Windows\.Forms\.Clipboard::(GetText|GetData|GetDataObject)$",
+                "클립보드 읽기", null),
             new Rule("api.dns", L, Category.Network, @"^System\.Net\.Dns(::|$)",
                 "DNS 조회", null),
             new Rule("api.openurl", I, Category.Network, @"^UnityEngine\.Application::OpenURL$",
@@ -275,6 +299,10 @@ namespace Haetae
         {
             { "auto.initonload", "api.autorun" }, { "auto.initonloadmethod", "api.autorun" }, { "auto.didreload", "api.autorun" },
             { "auto.postprocessor", "api.autorun" }, { "auto.editorupdate", "api.editorupdate" }, { "auto.executealways", "api.executealways" },
+            { "auto.importer", "api.autorun" }, { "auto.modproc", "api.autorun" }, { "auto.build", "api.autorun" },
+            { "auto.openasset", "api.autorun" }, { "auto.playmode", "api.autorun" },
+            { "auto.soenable", null },          // ScriptableObject 참조는 어디에나 있고, OnEnable은 이름뿐이라 IL 참조로는 구분할 수 없다
+            { "cred.clipboard", "api.clipboard" },
             { "net.unitywebrequest", "api.http" }, { "net.httpclient", "api.http" }, { "net.besthttp", "api.besthttp" },
             { "net.socket", "api.socket" }, { "net.dns", "api.dns" }, { "net.openurl", "api.openurl" },
             { "proc.start", "api.process" }, { "proc.com", "api.com" }, { "proc.registry", "api.registry" }, { "proc.exit", "api.exit" },

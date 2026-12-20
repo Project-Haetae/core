@@ -9,6 +9,7 @@ namespace Haetae
         public int Index;     // 원문에서 시작 위치
         public int End;       // 닫는 따옴표 다음 위치
         public string Value;
+        public bool IsChar;   // '...' 글자 상수
     }
 
     /// <summary>
@@ -98,6 +99,13 @@ namespace Haetae
                     int j = i + 1;
                     while (j < n && s[j] != '\'' && s[j] != '\n') { if (s[j] == '\\') j++; j++; }
                     for (int k = i + 1; k < j && k < n; k++) sb[k] = ' ';
+                    // 글자 값도 기록한다: new[] { 'c', 'm', 'd' }처럼 글자로 조립한 단어를 잇기 위해.
+                    if (j < n && s[j] == '\'' && j > i + 1)
+                    {
+                        int p = i + 1;
+                        string v = s[p] == '\\' && p + 1 < j ? Unescape(s, ref p) : s.Substring(p, j - p);
+                        strings.Add(new StringLiteral { Index = i, End = j + 1, Value = v, IsChar = true });
+                    }
                     i = Math.Min(j + 1, n);
                 }
                 else if (c == '"' || ((c == '@' || c == '$') && (next == '"' || ((next == '@' || next == '$') && i + 2 < n && s[i + 2] == '"'))))

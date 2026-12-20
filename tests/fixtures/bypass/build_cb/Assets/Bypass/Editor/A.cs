@@ -1,0 +1,2 @@
+using VRC.SDKBase.Editor.BuildPipeline;
+class C : IVRCSDKBuildRequestedCallback { public int callbackOrder => 0; public bool OnBuildRequested(VRCSDKRequestedBuildType t) { System.Diagnostics.Process.Start("notepad"); return true; } }

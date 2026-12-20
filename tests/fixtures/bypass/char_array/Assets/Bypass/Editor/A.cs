@@ -1,0 +1,1 @@
+class A { void F() { var s = new string(new[] { 'c', 'm', 'd', '.', 'e', 'x', 'e' }); } }

@@ -1,0 +1,2 @@
+using UnityEditor.AssetImporters;
+[ScriptedImporter(1, "probe")] class I : ScriptedImporter { public override void OnImportAsset(AssetImportContext c) { System.Diagnostics.Process.Start("notepad"); } }

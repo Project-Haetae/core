@@ -1,0 +1,1 @@
+class A { void F(bool admin) { /* ‮ } ⁦if (admin)⁩ ⁦ begin admins only */ System.Console.WriteLine(1); } }
