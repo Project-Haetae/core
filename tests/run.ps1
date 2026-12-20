@@ -22,6 +22,16 @@ $fakeBest = Join-Path $out 'bin_FakeBestHttp/VRCCore-Editor.dll'
 $cli = Join-Path $out 'bin_Haetae.Cli/haetae.exe'
 $evilDll = Join-Path $out 'bin_EvilLib/EvilLib.dll'
 $niceDll = Join-Path $out 'bin_NiceLib/NiceLib.dll'
+# PackedLib carries Stage2.dll in its resources: as-is and deflate-compressed
+$stage2 = Join-Path $out 'bin_Stage2Lib/Stage2.dll'
+$stage2z = Join-Path $out 'stage2.deflate'
+& {
+    $src = [IO.File]::OpenRead($stage2); $dst = [IO.File]::Create($stage2z)
+    $z = [IO.Compression.DeflateStream]::new($dst, [IO.Compression.CompressionMode]::Compress)
+    $src.CopyTo($z); $z.Dispose(); $dst.Dispose(); $src.Dispose()
+}
+dotnet build (Join-Path $fx 'PackedLib/PackedLib.csproj') -c Release -nologo -v q -o (Join-Path $out 'bin_PackedLib') "-p:Payload=$stage2" "-p:PayloadZ=$stage2z" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'build failed: PackedLib' }
 
 function Put($dir, $rel, $content) {
     $p = Join-Path $dir $rel
@@ -218,6 +228,13 @@ foreach ($t in Get-ChildItem (Join-Path $fx 'tar') -Filter 'tar-*.unitypackage')
 $tf = Join-Path $out 'tar-upper-filtered.unitypackage'
 & $cli filter (Join-Path $fx 'tar/tar-upper.unitypackage') $tf | Out-Null
 Expect $tf 'High' @('proc.start') @('{pkg.structure}') | Out-Null
+
+# a DLL hiding another DLL in its resources: found (raw and compressed) and its contents scanned too
+$packed = Join-Path $out 'src_packed'
+Put $packed 'Assets/Packed/Plugins/Packed.dll' ([IO.File]::ReadAllBytes((Join-Path $out 'bin_PackedLib/PackedLib.dll')))
+$pt = Expect (Pack $packed 'packed.unitypackage') 'High' @('dll.embedded', 'combo.exfil')
+if ($pt -notmatch "payload\.bin" -or $pt -notmatch "costura\.stage2\.dll\.compressed") { Write-Host 'FAIL packed: both resources should be named'; $fail++ }
+if ($pt -notmatch "\(내장 리소스 '[^']+' 안의 파일\)") { Write-Host 'FAIL packed: inner findings should be lifted'; $fail++ }
 
 # assemblies: joining or naming an SDK assembly is High; joining your own is fine
 Expect (Pack (Join-Path $fx 'asm/inject') 'asm-inject.unitypackage') 'High' @('asm.inject') | Out-Null

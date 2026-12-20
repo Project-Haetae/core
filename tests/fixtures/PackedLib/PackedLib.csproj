@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A DLL that carries Stage2.dll inside its resources, once as-is and once deflate-compressed (the way
+       bundling tools pack dependencies). run.ps1 passes both files in; nothing here loads them. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(Payload)" LogicalName="payload.bin" />
+    <EmbeddedResource Include="$(PayloadZ)" LogicalName="costura.stage2.dll.compressed" />
+  </ItemGroup>
+</Project>

@@ -22,6 +22,8 @@ namespace Haetae
         public readonly List<string> DefinedNames = new List<string>();  // 자기 타입·메서드 이름
         public int ResourceCount;
         public string AssemblyName;
+        internal readonly List<KeyValuePair<string, int>> ResourceRows = new List<KeyValuePair<string, int>>(); // 이 파일 안에 든 리소스: 이름, 오프셋
+        public readonly List<KeyValuePair<string, byte[]>> EmbeddedPes = new List<KeyValuePair<string, byte[]>>(); // 리소스 안에서 찾은 EXE·DLL
         public string Error;
     }
 
@@ -105,6 +107,24 @@ namespace Haetae
                 Report.Add(item, "dll.resources", Severity.Info, Category.Obfuscation, Loc.T("내장 리소스 ") + pe.ResourceCount + Loc.T("개"),
                     Loc.T("DLL 안에 파일이 들어 있습니다. 이미지·번역 파일인 경우가 많지만 다른 DLL을 숨길 수도 있습니다."), 0, null);
 
+            // 리소스 안에 든 EXE·DLL: 묶음 도구(Costura 등)도 쓰지만 검사를 피해 코드를 숨기는 데도 쓴다. 안쪽도 똑같이 검사해서 올린다.
+            if (pe.EmbeddedPes.Count > 0)
+            {
+                var names = new List<string>();
+                foreach (var em in pe.EmbeddedPes) names.Add("· " + em.Key + " (" + em.Value.Length + Loc.T(" 바이트)"));
+                Report.Add(item, "dll.embedded", Severity.Medium, Category.Obfuscation, Loc.T("DLL 안에 숨긴 다른 DLL"),
+                    Loc.T("내장 리소스 안에 실행 파일이 들어 있습니다. 실행 중에 꺼내 불러올 수 있어서, 안쪽도 같이 검사했습니다.\n") + string.Join("\n", names.ToArray()), 0, null);
+            }
+            foreach (var em in pe.EmbeddedPes)
+            {
+                var inner = new PackageItem { Path = item.Path + "!" + em.Key, Guid = item.Guid };
+                Analyze(inner, Parse(em.Value, false));
+                foreach (var f in inner.Findings)
+                    if (f.RuleId != "dll.refs" && f.RuleId != "dll.resources")
+                        Report.Add(item, f.RuleId, f.Severity, f.Category, f.Title,
+                            Loc.T("(내장 리소스 '") + em.Key + Loc.T("' 안의 파일) ") + f.Detail, 0, f.Snippet);
+            }
+
             if (pe.AssemblyRefs.Count > 0)
                 Report.Add(item, "dll.refs", Severity.Info, Category.Other, Loc.T("참조하는 라이브러리"),
                     (pe.AssemblyName != null ? pe.AssemblyName + " → " : "") + string.Join(", ", pe.AssemblyRefs.ToArray()), 0, null);
@@ -126,15 +146,18 @@ namespace Haetae
 
         // ───────────────────────── PE / 메타데이터 읽기 ─────────────────────────
 
-        public static PeInfo Parse(byte[] b)
+        public static PeInfo Parse(byte[] b) { return Parse(b, true); }
+
+        /// <param name="embedded">리소스 안의 EXE·DLL도 찾을지. 그렇게 찾은 파일 안에서는 다시 찾지 않는다(압축 폭탄 방지).</param>
+        public static PeInfo Parse(byte[] b, bool embedded)
         {
             var pe = new PeInfo();
-            try { ParseInto(b, pe); }
+            try { ParseInto(b, pe, embedded); }
             catch (Exception e) { if (pe.IsManaged) pe.Error = e.Message; }
             return pe;
         }
 
-        static void ParseInto(byte[] b, PeInfo pe)
+        static void ParseInto(byte[] b, PeInfo pe, bool embedded)
         {
             if (b.Length < 0x40 || b[0] != 'M' || b[1] != 'Z') return;
             int lfanew = I32(b, 0x3C);
@@ -192,6 +215,85 @@ namespace Haetae
             if (usOff >= 0) ReadUserStrings(b, usOff, usSize, pe.UserStrings);
             if (tablesOff < 0 || stringsOff < 0) throw new FormatException(Loc.T("메타데이터 테이블 없음"));
             new Tables(b, tablesOff, stringsOff, blobOff).Fill(pe);
+
+            int resRva = I32(b, cli + 24), resSize = I32(b, cli + 28);
+            long budget = MaxInflate;
+            if (embedded && resRva != 0 && resSize > 0 && pe.ResourceRows.Count > 0)
+            {
+                int res = off(resRva);
+                foreach (var row in pe.ResourceRows)
+                {
+                    if (pe.EmbeddedPes.Count >= 8) break;
+                    long at = (long)res + (uint)row.Value;
+                    if (at < 0 || at + 4 > b.Length) continue;
+                    int len = I32(b, (int)at);
+                    if (len <= 0 || at + 4 + len > b.Length) continue;
+                    FindPes(b, (int)at + 4, len, row.Key, pe.EmbeddedPes, ref budget);
+                }
+            }
+        }
+
+        const int MaxInflate = 96 << 20;   // DLL 하나에서 풀어 볼 총량
+        static readonly byte[] DosStub = Encoding.ASCII.GetBytes("This program cannot be run in DOS mode");
+
+        /// <summary>
+        /// 리소스 데이터 안의 EXE·DLL: 맨 앞이 MZ, gzip·deflate로 압축한 MZ(Costura 같은 묶음 도구가 흔히 씀),
+        /// 또는 .resources 등 중간에 박힌 MZ(DOS 안내 문구로 찾는다). 압축은 풀 크기에 상한을 둔다.
+        /// </summary>
+        static void FindPes(byte[] b, int start, int len, string name, List<KeyValuePair<string, byte[]>> found, ref long budget)
+        {
+            var data = new byte[len];
+            Buffer.BlockCopy(b, start, data, 0, len);
+            if (len >= 2 && data[0] == 'M' && data[1] == 'Z') { found.Add(new KeyValuePair<string, byte[]>(name, data)); return; }
+            var inflated = Inflate(data, len >= 2 && data[0] == 0x1f && data[1] == 0x8b, ref budget);
+            if (inflated != null && inflated.Length >= 2 && inflated[0] == 'M' && inflated[1] == 'Z') { found.Add(new KeyValuePair<string, byte[]>(name, inflated)); return; }
+            for (int i = IndexOf(data, DosStub, 0); i >= 0 && found.Count < 8; i = IndexOf(data, DosStub, i + 1))
+            {
+                int mz = i - 0x4E;
+                if (mz < 0 || data[mz] != 'M' || data[mz + 1] != 'Z') continue;
+                var pe = new byte[len - mz];
+                Buffer.BlockCopy(data, mz, pe, 0, pe.Length);
+                found.Add(new KeyValuePair<string, byte[]>(name, pe));
+            }
+        }
+
+        static byte[] Inflate(byte[] data, bool gzip, ref long budget)
+        {
+            try
+            {
+                using (var src = new System.IO.MemoryStream(data))
+                using (var z = gzip ? (System.IO.Stream)new System.IO.Compression.GZipStream(src, System.IO.Compression.CompressionMode.Decompress)
+                                    : new System.IO.Compression.DeflateStream(src, System.IO.Compression.CompressionMode.Decompress))
+                {
+                    var head = new byte[2];
+                    int n = z.Read(head, 0, 2);
+                    if (n < 2 || head[0] != 'M' || head[1] != 'Z') return null;
+                    var outp = new System.IO.MemoryStream();
+                    outp.Write(head, 0, 2);
+                    var buf = new byte[81920];
+                    int r;
+                    while ((r = z.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        if (outp.Length + r > budget) break;
+                        outp.Write(buf, 0, r);
+                    }
+                    budget -= outp.Length;
+                    return outp.ToArray();
+                }
+            }
+            catch { return null; }
+        }
+
+        static int IndexOf(byte[] hay, byte[] needle, int from)
+        {
+            for (int i = from; i <= hay.Length - needle.Length; i++)
+            {
+                if (hay[i] != needle[0]) continue;
+                int k = 1;
+                while (k < needle.Length && hay[i + k] == needle[k]) k++;
+                if (k == needle.Length) return i;
+            }
+            return -1;
         }
 
         static void ReadUserStrings(byte[] b, int start, int size, List<string> outList)
@@ -433,6 +535,8 @@ namespace Haetae
                 for (int r = 1; r <= rows[0x23]; r++) pe.AssemblyRefs.Add(S(Cell(0x23, r, 6)));
                 if (rows[0x20] > 0) pe.AssemblyName = S(Cell(0x20, 1, 7));
                 pe.ResourceCount = rows[0x28];
+                for (int r = 1; r <= rows[0x28]; r++)
+                    if (Cell(0x28, r, 3) == 0) pe.ResourceRows.Add(new KeyValuePair<string, int>(S(Cell(0x28, r, 2)), Cell(0x28, r, 0)));
                 for (int r = 1; r <= rows[0x02]; r++) pe.DefinedNames.Add(S(Cell(0x02, r, 1)));
                 for (int r = 1; r <= rows[0x06]; r++) pe.DefinedNames.Add(S(Cell(0x06, r, 3)));
             }
