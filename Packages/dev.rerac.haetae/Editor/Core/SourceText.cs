@@ -7,6 +7,7 @@ namespace Haetae
     public struct StringLiteral
     {
         public int Index;     // 원문에서 시작 위치
+        public int End;       // 닫는 따옴표 다음 위치
         public string Value;
     }
 
@@ -27,6 +28,7 @@ namespace Haetae
             lineStarts.Add(0);
             for (int i = 0; i < src.Length; i++) if (src[i] == '\n') lineStarts.Add(i + 1);
             Code = Strip(src, Strings);
+            Normalize();
         }
 
         public int LineOf(int index)
@@ -68,7 +70,16 @@ namespace Haetae
         static string Strip(string s, List<StringLiteral> strings)
         {
             var sb = new StringBuilder(s);
-            int i = 0, n = s.Length;
+            ScanCode(s, 0, sb, strings, false);
+            strings.Sort((a, b) => a.Index.CompareTo(b.Index)); // 보간 구멍 안의 문자열이 바깥 문자열보다 먼저 들어가므로
+            return sb.ToString();
+        }
+
+        // 코드를 읽는다. inHole이면 보간 문자열의 { } 안쪽이고, 짝이 맞는 '}'의 위치를 돌려준다.
+        // { } 안쪽은 코드로 남긴다: $"{Process.Start(x)}"의 Process.Start도 규칙이 본다.
+        static int ScanCode(string s, int i, StringBuilder sb, List<StringLiteral> strings, bool inHole)
+        {
+            int n = s.Length, depth = 0;
             while (i < n)
             {
                 char c = s[i];
@@ -91,40 +102,64 @@ namespace Haetae
                 }
                 else if (c == '"' || ((c == '@' || c == '$') && (next == '"' || ((next == '@' || next == '$') && i + 2 < n && s[i + 2] == '"'))))
                 {
-                    bool verbatim = false;
-                    int start = i;
-                    while (s[i] != '"') { if (s[i] == '@') verbatim = true; i++; }
-                    i++; // 여는 따옴표
-                    var val = new StringBuilder();
-                    while (i < n)
+                    i = ScanString(s, i, sb, strings);
+                }
+                else if (inHole)
+                {
+                    if (c == '(' || c == '[' || c == '{') depth++;
+                    else if (c == ')' || c == ']') depth--;
+                    else if (c == '}') { if (depth <= 0) return i; depth--; }
+                    else if (c == ':' && depth <= 0 && next != ':' && (i == 0 || s[i - 1] != ':'))
                     {
-                        char d = s[i];
-                        if (verbatim)
-                        {
-                            if (d == '"') { if (i + 1 < n && s[i + 1] == '"') { val.Append('"'); sb[i] = ' '; sb[i + 1] = ' '; i += 2; continue; } break; }
-                        }
-                        else
-                        {
-                            if (d == '\n') break;
-                            if (d == '"') break;
-                            if (d == '\\' && i + 1 < n)
-                            {
-                                int from = i;
-                                val.Append(Unescape(s, ref i));
-                                for (int k = from; k < i && k < n; k++) sb[k] = ' ';
-                                continue;
-                            }
-                        }
-                        val.Append(d);
-                        if (d != '\n') sb[i] = ' ';
-                        i++;
+                        // {x:N2}의 서식 부분. (조건 연산자는 구멍 안에서 괄호로 감싸야 하므로 여기 오지 않는다)
+                        while (i < n && s[i] != '}' && s[i] != '"' && s[i] != '\n') { sb[i] = ' '; i++; }
+                        continue;
                     }
-                    i++; // 닫는 따옴표
-                    strings.Add(new StringLiteral { Index = start, Value = val.ToString() });
+                    i++;
                 }
                 else i++;
             }
-            return sb.ToString();
+            return i;
+        }
+
+        // 문자열 하나를 읽고 그다음 위치를 돌려준다. 안쪽은 공백으로 지우고(따옴표와 접두사는 남김) 값을 기록한다.
+        static int ScanString(string s, int i, StringBuilder sb, List<StringLiteral> strings)
+        {
+            int n = s.Length, start = i;
+            bool verbatim = false, interp = false;
+            while (s[i] != '"') { if (s[i] == '@') verbatim = true; else interp = true; i++; }
+            i++; // 여는 따옴표
+            var val = new StringBuilder();
+            while (i < n)
+            {
+                char d = s[i];
+                if (interp && (d == '{' || d == '}'))
+                {
+                    if (i + 1 < n && s[i + 1] == d) { val.Append(d); sb[i] = ' '; sb[i + 1] = ' '; i += 2; continue; }
+                    if (d == '{') { i = Math.Min(ScanCode(s, i + 1, sb, strings, true) + 1, n); continue; }
+                }
+                if (verbatim)
+                {
+                    if (d == '"') { if (i + 1 < n && s[i + 1] == '"') { val.Append('"'); sb[i] = ' '; sb[i + 1] = ' '; i += 2; continue; } break; }
+                }
+                else
+                {
+                    if (d == '\n') break;
+                    if (d == '"') break;
+                    if (d == '\\' && i + 1 < n)
+                    {
+                        int from = i;
+                        val.Append(Unescape(s, ref i));
+                        for (int k = from; k < i && k < n; k++) sb[k] = ' ';
+                        continue;
+                    }
+                }
+                val.Append(d);
+                if (d != '\n') sb[i] = ' ';
+                i++;
+            }
+            strings.Add(new StringLiteral { Index = start, End = Math.Min(i + 1, n), Value = val.ToString() });
+            return i + 1; // 닫는 따옴표 다음
         }
 
         // s[i] == '\\'. i를 이스케이프 다음으로 옮기고 해석한 문자를 돌려준다. (원문 표시용 sb는 건드리지 않음)
@@ -137,19 +172,61 @@ namespace Haetae
                 case 'n': return "\n";
                 case 'r': return "\r";
                 case 't': return "\t";
+                case 'a': return "\a";
+                case 'b': return "\b";
+                case 'f': return "\f";
+                case 'v': return "\v";
                 case '0': return "\0";
                 case '\\': return "\\";
                 case '"': return "\"";
                 case '\'': return "'";
-                case 'x':
-                case 'u':
-                    {
-                        int max = e == 'u' ? 4 : 4, v = 0, k = 0;
-                        while (k < max && i < s.Length && Uri.IsHexDigit(s[i])) { v = v * 16 + Convert.ToInt32(s[i].ToString(), 16); i++; k++; }
-                        return ((char)v).ToString();
-                    }
+                case 'x': return Hex(s, ref i, 1, 4);  // \x는 1~4자리
+                case 'u': return Hex(s, ref i, 4, 4);
+                case 'U': return Hex(s, ref i, 8, 8);
                 default: return e.ToString();
             }
+        }
+
+        static string Hex(string s, ref int i, int min, int max)
+        {
+            int v = 0, k = 0;
+            while (k < max && i + k < s.Length && Uri.IsHexDigit(s[i + k])) { v = v * 16 + Convert.ToInt32(s[i + k].ToString(), 16); k++; }
+            if (k < min) return "";
+            i += k;
+            return CodePoint(v);
+        }
+
+        static string CodePoint(int v)
+        {
+            if (v < 0 || v > 0x10FFFF) return "";
+            return v < 0x10000 ? ((char)v).ToString() : char.ConvertFromUtf32(v);
+        }
+
+        /// <summary>
+        /// 식별자에 쓴 \uXXXX·\UXXXXXXXX를 실제 글자로 바꾼 코드. Pro\u0063ess.Start도 Process.Start로 보인다.
+        /// 길이가 달라지므로 원문 위치는 Map으로 찾는다. 이스케이프가 없으면 null.
+        /// </summary>
+        public string Normalized { get; private set; }
+        List<int> map;
+        public int MapIndex(int normalizedIndex) { return map[Math.Min(normalizedIndex, map.Count - 1)]; }
+
+        void Normalize()
+        {
+            if (Code.IndexOf('\\') < 0) return; // 문자열·주석을 지운 코드에 역슬래시가 있으면 식별자 이스케이프뿐이다
+            var nb = new StringBuilder(Code.Length);
+            map = new List<int>(Code.Length);
+            for (int i = 0; i < Code.Length;)
+            {
+                if (Code[i] == '\\' && i + 1 < Code.Length && (Code[i + 1] == 'u' || Code[i + 1] == 'U'))
+                {
+                    int j = i + 2;
+                    var ch = Hex(Code, ref j, Code[i + 1] == 'u' ? 4 : 8, Code[i + 1] == 'u' ? 4 : 8);
+                    if (ch.Length > 0) { foreach (var c in ch) { nb.Append(c); map.Add(i); } i = j; continue; }
+                }
+                nb.Append(Code[i]); map.Add(i); i++;
+            }
+            if (map.Count == 0) { map = null; return; }
+            Normalized = nb.ToString();
         }
     }
 }

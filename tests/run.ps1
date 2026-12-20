@@ -172,6 +172,33 @@ if ($vd -notmatch '스크립트 2개') { Write-Host 'FAIL vpm-dup: both copies s
 Expect $vpmMis 'High' @('zip.mismatch') | Out-Null
 Expect (Join-Path $out 'vpm-garbage.zip') 'High' @('pkg.broken') | Out-Null
 
+# ways to hide code from the static rules (fixtures/bypass: pretend-malicious scripts, never compiled or run)
+$bypass = [ordered]@{
+    'interp_load'    = @('dyn.asmload')
+    'interp_quote'   = @('proc.start')
+    'interp_text'    = @('str.shell')
+    'unicode_ident'  = @('proc.start')
+    'string_u8'      = @('str.shell')
+    'method_group'   = @('dyn.asmload')
+    'alias'          = @('proc.start')
+    'using_static'   = @('proc.start')
+    'typeof_reflect' = @('proc.start')
+    'reflect_string' = @('dyn.hiddencall')
+    'split_files'    = @('combo.autorun', 'combo.hidden')
+    'webhook_v10'    = @('str.webhook')
+    'concat'         = @('str.shell')
+    'com_shell'      = @('proc.com', 'str.comobj')
+    'gzip_loader'    = @('combo.hidden', 'obf.decompress')
+}
+foreach ($k in $bypass.Keys) {
+    Expect (Pack (Join-Path $fx "bypass/$k") "bypass-$k.unitypackage") 'High' $bypass[$k] | Out-Null
+}
+$bs = Get-Content -Raw (Join-Path $out 'bypass-split_files.unitypackage.txt')
+$aPart = [regex]::Match($bs, '(?s)Editor/A\.cs  <.*?(?=\n  Assets/|$)').Value
+if ($aPart -notmatch '\{combo\.autorun\}[^\n]*B\.cs') { Write-Host 'FAIL bypass-split_files: A.cs should get combo.autorun naming B.cs'; $fail++ }
+# ordinary editor code: interpolation, Assembly.Load("name"), a cache file, compression, a joined word
+Expect (Pack (Join-Path $fx 'bypass/benign') 'bypass-benign.unitypackage') 'Low' @('dyn.asmname', 'fs.write', 'obf.decompress') @('[High', '[Medium', '{str.') | Out-Null
+
 # VCC repository check: a fake VCC folder (settings.json + downloaded listings)
 $vccDir = Join-Path $out 'vcc-fake'
 Remove-Item -Recurse -Force $vccDir -ErrorAction SilentlyContinue
@@ -303,6 +330,8 @@ if ($ft -match 'Plugins/Helper.dll\s+<') { Write-Host 'FAIL filter kept Helper.d
 if ($ft -notmatch 'ShaderSetup.cs') { Write-Host 'FAIL filter lost ShaderSetup.cs'; $fail++ }
 
 # languages: every Korean string has a Japanese translation, and a Japanese scan shows no Korean in finding text
+$rp = & $cli rule-pairs
+if ($LASTEXITCODE -ne 0) { Write-Host "FAIL $($rp -join ' | ')"; $fail++ }
 $lc = & $cli loc-check (Join-Path $root 'Packages/dev.rerac.haetae')
 if ($LASTEXITCODE -ne 0) { Write-Host "FAIL $($lc -join ' | ')"; $fail++ }
 $env:HAETAE_LANG = 'ja'

@@ -27,14 +27,22 @@ namespace Haetae
                                 || st.Code.Contains("UnityEditor");
 
             foreach (var rule in Rules.Code)
+            {
                 foreach (Match m in rule.Pattern.Matches(st.Code))
                 {
                     int line = st.LineOf(m.Index);
                     Report.Add(item, rule, line, st.LineText(line));
                 }
+                if (st.Normalized != null) // 식별자에 \u 이스케이프를 쓴 코드
+                    foreach (Match m in rule.Pattern.Matches(st.Normalized))
+                    {
+                        int line = st.LineOf(st.MapIndex(m.Index));
+                        Report.Add(item, rule, line, st.LineText(line));
+                    }
+            }
 
             var urls = new List<string>();
-            foreach (var lit in st.Strings)
+            foreach (var lit in WithJoined(st))
             {
                 int line = st.LineOf(lit.Index);
                 foreach (var rule in Rules.Strings)
@@ -76,6 +84,33 @@ namespace Haetae
         }
 
         static string Short(string s) { return s.Length > 120 ? s.Substring(0, 117) + "..." : s; }
+
+        static readonly Regex JustPlus = new Regex(@"^\s*\+\s*$", RegexOptions.Compiled);
+
+        /// <summary>
+        /// 문자열 상수와, "pow" + "ershell"처럼 상수끼리 + 로 이어 붙인 것을 합친 값.
+        /// 실행 중에 조립하는 문자열(string.Concat, char 배열 등)은 정적 분석으로 알 수 없다.
+        /// </summary>
+        static List<StringLiteral> WithJoined(SourceText st)
+        {
+            var all = new List<StringLiteral>(st.Strings);
+            int k = 0;
+            while (k < st.Strings.Count)
+            {
+                int j = k;
+                var sb = new StringBuilder(st.Strings[k].Value);
+                while (j + 1 < st.Strings.Count)
+                {
+                    int from = st.Strings[j].End, to = st.Strings[j + 1].Index;
+                    if (to <= from || !JustPlus.IsMatch(st.Code.Substring(from, to - from))) break;
+                    j++;
+                    sb.Append(st.Strings[j].Value);
+                }
+                if (j > k) all.Add(new StringLiteral { Index = st.Strings[k].Index, End = st.Strings[j].End, Value = sb.ToString() });
+                k = j + 1;
+            }
+            return all;
+        }
     }
 
     static class Report

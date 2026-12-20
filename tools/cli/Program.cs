@@ -65,6 +65,22 @@ static class Program
             File.WriteAllText(Path.Combine(args[1], "figure.svg"), Logo.Svg("#1d2a3a", true, false));
             return 0;
         }
+        if (args.Length >= 1 && args[0] == "rule-pairs")
+        {
+            // Every script rule needs a DLL-side twin (or an explicit null with a reason in Rules.CodeToApi).
+            var api = new HashSet<string> { "dll.pinvoke" };
+            foreach (var r in Rules.Api) api.Add(r.Id);
+            int bad = 0;
+            foreach (var r in Rules.Code)
+            {
+                if (!Rules.CodeToApi.TryGetValue(r.Id, out var twin)) { Console.WriteLine("no entry in CodeToApi: " + r.Id); bad++; }
+                else if (twin != null && !api.Contains(twin)) { Console.WriteLine("twin missing: " + r.Id + " -> " + twin); bad++; }
+            }
+            foreach (var k in Rules.CodeToApi.Keys)
+                if (Array.Find(Rules.Code, r => r.Id == k) == null) { Console.WriteLine("stale CodeToApi entry: " + k); bad++; }
+            Console.WriteLine(bad == 0 ? "rule pairs ok (" + Rules.Code.Length + ")" : bad + " problem(s)");
+            return bad == 0 ? 0 : 1;
+        }
         if (args.Length >= 2 && args[0] == "loc-check")
         {
             // Every Korean string in the source needs a Japanese translation (menu attributes are already bilingual).

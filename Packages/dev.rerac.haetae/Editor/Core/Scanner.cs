@@ -126,6 +126,7 @@ namespace Haetae
                 }
                 Combine(it);
             }
+            CombineAcross(items);
 
             if (depth == 0)
             {
@@ -319,35 +320,147 @@ namespace Haetae
             if (c[0] == 'M') DllAnalyzer.Analyze(it, DllAnalyzer.Parse(c));
         }
 
+        // 조합의 재료. 다른 조합 결과(combo.*)는 재료로 치지 않는다.
+        delegate bool Part(PackageItem it);
+        static bool Got(PackageItem it, Category c, Severity atLeast)
+        {
+            foreach (var f in it.Findings) if (f.Category == c && f.Severity >= atLeast && !f.RuleId.StartsWith("combo.")) return true;
+            return false;
+        }
+        static bool HasRule(PackageItem it, params string[] ids)
+        {
+            foreach (var f in it.Findings) if (Array.IndexOf(ids, f.RuleId) >= 0) return true;
+            return false;
+        }
+        static readonly Part Net = i => Got(i, Category.Network, Severity.Medium);
+        static readonly Part Proc = i => Got(i, Category.Process, Severity.High);
+        static readonly Part Native = i => Got(i, Category.Native, Severity.High);
+        static readonly Part Dyn = i => Got(i, Category.DynamicCode, Severity.High);
+        static readonly Part Cred = i => Got(i, Category.Credential, Severity.Medium);
+        static readonly Part Files = i => Got(i, Category.FileSystem, Severity.Medium);
+        static readonly Part Auto = i => Got(i, Category.AutoRun, Severity.Low);
+        static readonly Part Obf = i => Got(i, Category.Obfuscation, Severity.Low);
+        static readonly Part Finger = i => HasRule(i, "proc.fingerprint", "api.fingerprint");
+        static readonly Part ApiName = i => HasRule(i, "str.apiname");
+        static readonly Part Reflect = i => HasRule(i, "dyn.reflection", "dyn.gettype", "api.reflection", "api.gettype");
+
+        static bool Any(List<PackageItem> g, Part p) { foreach (var i in g) if (p(i)) return true; return false; }
+
+        sealed class ComboHit { public string Id, Title, Detail; public Severity Sev; public Category Cat; public Part[] From; }
+
+        /// <summary>
+        /// 위험한 조합. files가 null이면 한 파일 안, 아니면 같은 어셈블리의 여러 파일(files는 그 이름들)을 함께 본 결과.
+        /// </summary>
+        static List<ComboHit> Combos(List<PackageItem> g, string files)
+        {
+            var hits = new List<ComboHit>();
+            var parts = new List<string>();
+            var from = new List<Part> { Auto };
+            if (Any(g, Net)) { parts.Add(Loc.T("인터넷 통신")); from.Add(Net); }
+            if (Any(g, Proc)) { parts.Add(Loc.T("프로그램 실행")); from.Add(Proc); }
+            if (Any(g, Native)) { parts.Add(Loc.T("Windows API 호출")); from.Add(Native); }
+            if (Any(g, Dyn)) { parts.Add(Loc.T("숨은 코드 실행")); from.Add(Dyn); }
+            if (Any(g, Cred)) { parts.Add(Loc.T("로그인 정보 접근")); from.Add(Cred); }
+            if (Any(g, Files)) { parts.Add(Loc.T("개인 폴더 접근")); from.Add(Files); }
+            string list = string.Join(Loc.Current == Lang.Japanese ? "、" : ", ", parts.ToArray());
+
+            // 인터넷 통신만 있는 자동 실행은 업데이트 확인 도구에서 흔하므로 '주의'에 머문다.
+            bool onlyNetwork = parts.Count == 1 && parts[0] == Loc.T("인터넷 통신");
+            if (Any(g, Auto) && parts.Count > 0)
+                hits.Add(new ComboHit
+                {
+                    Id = "combo.autorun", Sev = onlyNetwork ? Severity.Medium : Severity.High, Cat = Category.AutoRun, From = from.ToArray(),
+                    Title = onlyNetwork ? Loc.T("가져오자마자 인터넷에 접속할 수 있음") : Loc.T("가져오자마자 ") + parts[parts.Count > 1 && parts[0] == Loc.T("인터넷 통신") ? 1 : 0] + Loc.T("까지 할 수 있는 구조"),
+                    Detail = (files == null
+                                 ? Loc.T("자동 실행 표시와 ") + list + Loc.T(" 기능이 한 파일에 함께 있습니다. 따로 누르지 않아도 가져오는 순간 실행됩니다.")
+                                 : Loc.T("자동 실행 표시와 ") + list + Loc.T(" 기능이 같은 어셈블리의 여러 파일(") + files + Loc.T(")에 나뉘어 있습니다. 서로 불러 쓰면 따로 누르지 않아도 가져오는 순간 실행됩니다."))
+                             + (onlyNetwork ? Loc.T(" 업데이트 확인용인 경우가 많으니 접속 주소를 확인하세요.") : ""),
+                });
+
+            if (Any(g, Obf) && Any(g, Dyn))
+                hits.Add(new ComboHit
+                {
+                    Id = "combo.hidden", Sev = Severity.High, Cat = Category.Obfuscation, From = new[] { Obf, Dyn }, Title = Loc.T("숨긴 코드를 풀어서 실행"),
+                    Detail = files == null
+                        ? Loc.T("감춰 둔 데이터를 해독하는 코드와 코드를 불러와 실행하는 기능이 함께 있습니다. 전형적인 악성 코드 로더 형태입니다.")
+                        : Loc.T("감춰 둔 데이터를 해독하는 코드와 코드를 불러와 실행하는 기능이 같은 어셈블리의 여러 파일(") + files + Loc.T(")에 나뉘어 있습니다. 전형적인 악성 코드 로더 형태입니다."),
+                });
+
+            if (Any(g, Net) && (Any(g, Cred) || Any(g, Finger)))
+                hits.Add(new ComboHit
+                {
+                    Id = "combo.exfil", Sev = Severity.High, Cat = Category.Credential, From = new[] { Net, Cred, Finger }, Title = Loc.T("개인 정보를 밖으로 보낼 수 있는 구조"),
+                    Detail = files == null
+                        ? Loc.T("로그인·PC 정보를 읽는 코드와 인터넷 통신 코드가 함께 있습니다.")
+                        : Loc.T("로그인·PC 정보를 읽는 코드와 인터넷 통신 코드가 같은 어셈블리의 여러 파일(") + files + Loc.T(")에 나뉘어 있습니다."),
+                });
+
+            // typeof·Type.GetType + GetMethod("Start")처럼 위험한 기능을 이름(문자열)으로 찾아 부르는 경우
+            if (Any(g, ApiName) && Any(g, Reflect))
+                hits.Add(new ComboHit
+                {
+                    Id = "dyn.hiddencall", Sev = Severity.High, Cat = Category.DynamicCode, From = new[] { ApiName, Reflect }, Title = Loc.T("위험한 기능을 이름으로 찾아 부름"),
+                    Detail = files == null
+                        ? Loc.T("리플렉션으로 프로그램 실행·코드 불러오기 같은 기능을 이름(문자열)으로 찾아 부릅니다. 코드에 직접 쓰지 않아 검사를 피하려는 방식입니다.")
+                        : Loc.T("위험한 기능의 이름과 리플렉션 호출이 같은 어셈블리의 여러 파일(") + files + Loc.T(")에 나뉘어 있습니다. 코드에 직접 쓰지 않아 검사를 피하려는 방식입니다."),
+                });
+            return hits;
+        }
+
         /// <summary>한 파일 안에서 위험한 조합을 찾아 한 단계 높인다.</summary>
         static void Combine(PackageItem it)
         {
             if (it.Findings.Count == 0) return;
-            var parts = new List<string>();
-            if (it.Has(Category.Network, Severity.Medium)) parts.Add(Loc.T("인터넷 통신"));
-            if (it.Has(Category.Process, Severity.High)) parts.Add(Loc.T("프로그램 실행"));
-            if (it.Has(Category.Native, Severity.High)) parts.Add(Loc.T("Windows API 호출"));
-            if (it.Has(Category.DynamicCode, Severity.High)) parts.Add(Loc.T("숨은 코드 실행"));
-            if (it.Has(Category.Credential, Severity.Medium)) parts.Add(Loc.T("로그인 정보 접근"));
-            if (it.Has(Category.FileSystem, Severity.Medium)) parts.Add(Loc.T("개인 폴더 접근"));
+            foreach (var h in Combos(new List<PackageItem> { it }, null))
+                Report.Add(it, h.Id, h.Sev, h.Cat, h.Title, h.Detail, 0, null);
+            SortFindings(it);
+        }
 
-            // 인터넷 통신만 있는 자동 실행은 업데이트 확인 도구에서 흔하므로 '주의'에 머문다.
-            bool onlyNetwork = parts.Count == 1 && parts[0] == Loc.T("인터넷 통신");
-            if (it.Has(Category.AutoRun, Severity.Low) && parts.Count > 0)
-                Report.Add(it, "combo.autorun", onlyNetwork ? Severity.Medium : Severity.High, Category.AutoRun,
-                    onlyNetwork ? Loc.T("가져오자마자 인터넷에 접속할 수 있음") : Loc.T("가져오자마자 ") + parts[parts.Count > 1 && parts[0] == Loc.T("인터넷 통신") ? 1 : 0] + Loc.T("까지 할 수 있는 구조"),
-                    Loc.T("자동 실행 표시와 ") + string.Join(Loc.Current == Lang.Japanese ? "、" : ", ", parts.ToArray()) + Loc.T(" 기능이 한 파일에 함께 있습니다. 따로 누르지 않아도 가져오는 순간 실행됩니다.")
-                    + (onlyNetwork ? Loc.T(" 업데이트 확인용인 경우가 많으니 접속 주소를 확인하세요.") : ""), 0, null);
-
-            if (it.Has(Category.Obfuscation, Severity.Low) && it.Has(Category.DynamicCode, Severity.High))
-                Report.Add(it, "combo.hidden", Severity.High, Category.Obfuscation, Loc.T("숨긴 코드를 풀어서 실행"),
-                    Loc.T("감춰 둔 데이터를 해독하는 코드와 코드를 불러와 실행하는 기능이 함께 있습니다. 전형적인 악성 코드 로더 형태입니다."), 0, null);
-
-            if (it.Has(Category.Network, Severity.Medium) && (it.Has(Category.Credential, Severity.Medium) || it.Has(Category.Process, Severity.Low) && it.Findings.Exists(f => f.RuleId == "proc.fingerprint")))
-                Report.Add(it, "combo.exfil", Severity.High, Category.Credential, Loc.T("개인 정보를 밖으로 보낼 수 있는 구조"),
-                    Loc.T("로그인·PC 정보를 읽는 코드와 인터넷 통신 코드가 함께 있습니다."), 0, null);
-
+        static void SortFindings(PackageItem it)
+        {
             it.Findings.Sort((a, b) => b.Severity != a.Severity ? b.Severity.CompareTo(a.Severity) : a.Line.CompareTo(b.Line));
+        }
+
+        /// <summary>
+        /// 같은 어셈블리로 컴파일되는 스크립트를 묶어 조합을 한 번 더 본다. 자동 실행(A.cs)과 로더(B.cs)를 나눠도 잡힌다.
+        /// 묶음: 가장 가까운 상위 폴더의 asmdef, asmdef가 없으면 Assembly-CSharp(-Editor) 전체 하나.
+        /// (에디터 어셈블리는 런타임 어셈블리를 불러 쓸 수 있으므로 둘을 나누지 않는다)
+        /// 한 파일에서 이미 나온 조합은 다시 붙이지 않는다. 등급은 한 파일에서 나올 때와 같다.
+        /// </summary>
+        static void CombineAcross(List<PackageItem> items)
+        {
+            var asmdefDirs = new List<string>();
+            foreach (var it in items)
+                if (it.Kind == ItemKind.AssemblyDef) { int s = it.Path.LastIndexOf('/'); asmdefDirs.Add(s < 0 ? "" : it.Path.Substring(0, s + 1)); }
+            var groups = new Dictionary<string, List<PackageItem>>();
+            foreach (var it in items)
+            {
+                if (it.Kind != ItemKind.Script) continue;
+                string key = "";
+                foreach (var d in asmdefDirs)
+                    if (it.Path.StartsWith(d, StringComparison.OrdinalIgnoreCase) && d.Length >= key.Length) key = d;
+                if (!groups.ContainsKey(key)) groups[key] = new List<PackageItem>();
+                groups[key].Add(it);
+            }
+            foreach (var g in groups.Values)
+            {
+                if (g.Count < 2) continue;
+                foreach (var h in Combos(g, "?"))
+                {
+                    bool already = false;
+                    foreach (var it in g) if (HasRule(it, h.Id)) { already = true; break; }
+                    if (already) continue;
+                    var users = new List<PackageItem>();
+                    foreach (var it in g)
+                        foreach (var p in h.From) if (p(it)) { users.Add(it); break; }
+                    if (users.Count < 2) continue;
+                    var names = new List<string>();
+                    foreach (var u in users) names.Add(u.FileName);
+                    var named = Combos(users, string.Join(", ", names.ToArray())).Find(x => x.Id == h.Id);
+                    if (named == null) continue;
+                    foreach (var u in users) { Report.Add(u, named.Id, named.Sev, named.Cat, named.Title, named.Detail, 0, null); SortFindings(u); }
+                }
+            }
         }
     }
 }
